@@ -3,7 +3,7 @@ from datetime import timedelta
 from pathlib import Path
 import secrets
 
-from fastapi import FastAPI, HTTPException, Query, status
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -22,6 +22,7 @@ from app.db import (
     utc_now,
 )
 from app.parser import parse_donor_message
+from app.uploads import MAX_UPLOAD_BYTES, get_uploads_dir, is_valid_photo_path, process_and_save_photo
 from app.schemas import (
     ChatRequest,
     ChatResponse,
@@ -57,10 +58,11 @@ if STATIC_DIR.exists():
 
 def _row_to_listing_out(row) -> ListingOut:
     decoded = decode_allergens(row["allergens"])
+    keys = row.keys()
     return ListingOut(
         id=row["id"],
         donor_id=row["donor_id"],
-        donor_name=row["donor_name"] if "donor_name" in row.keys() else "",
+        donor_name=row["donor_name"] if "donor_name" in keys else "",
         food=row["food"],
         total=row["total"],
         remaining=row["remaining"],
@@ -69,6 +71,7 @@ def _row_to_listing_out(row) -> ListingOut:
         allergens=decoded,
         allergens_unknown=(decoded is None),
         expires_at=to_ist_str(row["expires_at"]),
+        photo_path=row["photo_path"] if "photo_path" in keys else None,
     )
 
 
@@ -118,6 +121,23 @@ def serve_index():
     return FileResponse(STATIC_DIR / "index.html")
 
 
+@app.post("/uploads/photo", status_code=status.HTTP_201_CREATED)
+async def upload_photo(file: UploadFile = File(...)):
+    raw = await file.read(MAX_UPLOAD_BYTES + 1)
+    photo_url = process_and_save_photo(raw)
+    return {"photo_path": photo_url}
+
+
+@app.get("/uploads/{filename}", include_in_schema=False)
+def serve_uploaded_photo(filename: str):
+    if not is_valid_photo_path(f"/uploads/{filename}"):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Photo not found")
+    target = get_uploads_dir() / filename
+    if not target.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Photo not found")
+    return FileResponse(target)
+
+
 @app.get("/users", response_model=list[UserOut])
 def get_users() -> list[UserOut]:
     conn = get_connection()
@@ -153,13 +173,16 @@ def create_listing(payload: ListingCreate) -> ListingOut:
         if donor["role"] != "donor":
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="User is not a donor")
 
+        if not is_valid_photo_path(payload.photo_path):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid photo_path")
+
         allergens_to_store = None if (payload.allergens_unknown or payload.allergens is None) else payload.allergens
         allergens_json = encode_allergens(allergens_to_store)
         with transaction(conn):
             cur = conn.execute(
                 """
-                INSERT INTO listings (donor_id, food, total, remaining, diet, location, allergens, expires_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO listings (donor_id, food, total, remaining, diet, location, allergens, expires_at, photo_path)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     payload.donor_id,
@@ -170,6 +193,7 @@ def create_listing(payload: ListingCreate) -> ListingOut:
                     payload.location.strip(),
                     allergens_json,
                     expires_utc_str,
+                    payload.photo_path,
                 ),
             )
             listing_id = cur.lastrowid
@@ -561,6 +585,7 @@ def get_donor_dashboard(donor_id: int) -> DonorDashboardOut:
                     allergens_unknown=(decoded is None),
                     expires_at=to_ist_str(row["expires_at"]),
                     status=item_status,
+                    photo_path=row["photo_path"] if "photo_path" in row.keys() else None,
                 )
             )
 

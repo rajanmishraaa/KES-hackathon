@@ -1101,6 +1101,34 @@ body.nav-visible .filter-sidebar {
   gap: 16px;
 }
 
+.form-field-full {
+  grid-column: 1 / -1;
+}
+
+.file-input {
+  padding: 8px;
+}
+
+.photo-preview-wrap {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg);
+}
+
+.photo-preview-img {
+  width: 140px;
+  height: 100px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+}
+
 .form-actions {
   display: flex;
   flex-wrap: wrap;

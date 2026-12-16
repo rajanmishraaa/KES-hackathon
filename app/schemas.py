@@ -18,6 +18,7 @@ class ListingCreate(BaseModel):
     allergens: list[str] | None = None
     allergens_unknown: bool = False
     expires_at: datetime
+    photo_path: str | None = None
 
 
 class ListingOut(BaseModel):
@@ -32,6 +33,7 @@ class ListingOut(BaseModel):
     allergens: list[str] | None
     allergens_unknown: bool
     expires_at: str
+    photo_path: str | None = None
 
 
 class ListingParseRequest(BaseModel):
@@ -104,6 +106,7 @@ class DonorListingSummary(BaseModel):
     allergens_unknown: bool
     expires_at: str
     status: str
+    photo_path: str | None = None
 
 
 class DonorDashboardOut(BaseModel):

@@ -1,3 +1,5 @@
+import io
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -6,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app.db import IST, get_connection, init_db, to_utc_str, transaction
 from app.main import app
@@ -16,7 +19,9 @@ from seed import seed_database
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     db_file = tmp_path / "test_secondserve.db"
+    uploads_dir = tmp_path / "uploads"
     monkeypatch.setenv("SECONDSERVE_DB_PATH", str(db_file))
+    monkeypatch.setenv("SECONDSERVE_UPLOADS_DIR", str(uploads_dir))
     monkeypatch.setenv("HOLD_SECONDS", "900")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
@@ -916,3 +921,162 @@ def test_post_vada_pav_and_unusual_boxes_as_donor(client):
     foods = [item["food"].lower() for item in feed]
     assert any("vada pav" in f for f in foods)
     assert any("unusual" in f for f in foods)
+
+
+def test_photo_upload_valid_resize_metadata_strip_and_listing_flow(client, tmp_path):
+    # 1. Oversized-dimension JPEG (2000x1500) with EXIF Make + GPS metadata
+    buf = io.BytesIO()
+    src = Image.new("RGB", (2000, 1500), color=(210, 120, 40))
+    exif = Image.Exif()
+    exif[0x010F] = "TestCameraMaker"  # Make
+    exif[0x8825] = {1: "N", 2: (19.0, 4.0, 0.0)}  # GPSInfo
+    src.save(buf, format="JPEG", exif=exif.tobytes())
+    buf.seek(0)
+
+    up_jpg = client.post("/uploads/photo", files={"file": ("meal.jpg", buf.getvalue(), "image/jpeg")})
+    assert up_jpg.status_code == 201
+    photo_path = up_jpg.json()["photo_path"]
+    assert re.match(r"^/uploads/[a-f0-9]{32}\.jpg$", photo_path)
+
+    # Verify served file exists, is resized <= 1200px, and has zero EXIF metadata
+    served = client.get(photo_path)
+    assert served.status_code == 200
+    saved_img = Image.open(io.BytesIO(served.content))
+    assert max(saved_img.size) == 1200
+    assert len(saved_img.getexif()) == 0
+
+    # 2. Valid PNG and WebP uploads
+    for fmt, ext, mime in [("PNG", "png", "image/png"), ("WEBP", "webp", "image/webp")]:
+        b = io.BytesIO()
+        Image.new("RGBA", (400, 300), color=(20, 140, 60, 255)).save(b, format=fmt)
+        r = client.post("/uploads/photo", files={"file": (f"dish.{ext}", b.getvalue(), mime)})
+        assert r.status_code == 201
+        assert r.json()["photo_path"].endswith(f".{ext}")
+
+    # 3. Listing with donor photo vs listing without photo
+    with_photo = client.post(
+        "/listings",
+        json={
+            "donor_id": 1,
+            "food": "Homemade Dal Khichdi",
+            "total": 8,
+            "diet": "veg",
+            "location": "Andheri West",
+            "allergens": [],
+            "expires_at": _future_iso(120),
+            "photo_path": photo_path,
+        },
+    )
+    assert with_photo.status_code == 201
+    assert with_photo.json()["photo_path"] == photo_path
+
+    no_photo = client.post(
+        "/listings",
+        json={
+            "donor_id": 1,
+            "food": "Plain Rice",
+            "total": 5,
+            "diet": "veg",
+            "location": "Bandra West",
+            "allergens": [],
+            "expires_at": _future_iso(120),
+        },
+    )
+    assert no_photo.status_code == 201
+    assert no_photo.json()["photo_path"] is None
+
+    feed = {item["food"]: item for item in client.get("/listings").json()}
+    assert feed["Homemade Dal Khichdi"]["photo_path"] == photo_path
+    assert feed["Plain Rice"]["photo_path"] is None
+
+
+def test_photo_upload_invalid_oversized_and_missing(client):
+    # Invalid: plain text disguised as JPG
+    bad_txt = client.post("/uploads/photo", files={"file": ("not_an_image.jpg", b"hello world", "image/jpeg")})
+    assert bad_txt.status_code == 400
+
+    # Invalid: unsupported GIF format
+    gif_buf = io.BytesIO()
+    Image.new("RGB", (50, 50), color=(255, 0, 0)).save(gif_buf, format="GIF")
+    bad_gif = client.post("/uploads/photo", files={"file": ("anim.gif", gif_buf.getvalue(), "image/gif")})
+    assert bad_gif.status_code == 400
+
+    # Empty file
+    empty_res = client.post("/uploads/photo", files={"file": ("empty.jpg", b"", "image/jpeg")})
+    assert empty_res.status_code == 400
+
+    # Missing file field
+    missing_res = client.post("/uploads/photo")
+    assert missing_res.status_code == 422
+
+    # Oversized (> 5 MB)
+    too_big = b"\xff\xd8\xff" + (b"0" * (5 * 1024 * 1024 + 100))
+    big_res = client.post("/uploads/photo", files={"file": ("huge.jpg", too_big, "image/jpeg")})
+    assert big_res.status_code == 413
+
+    # Listing rejects traversal/invalid photo_path
+    bad_path = client.post(
+        "/listings",
+        json={
+            "donor_id": 1,
+            "food": "Test",
+            "total": 2,
+            "diet": "veg",
+            "location": "Borivali",
+            "allergens": [],
+            "expires_at": _future_iso(60),
+            "photo_path": "/uploads/../../secret.txt",
+        },
+    )
+    assert bad_path.status_code == 400
+
+
+def test_legacy_db_migrates_listings_photo_path(tmp_path):
+    db_file = tmp_path / "legacy_listings.db"
+    conn = get_connection(str(db_file))
+    try:
+        conn.executescript(
+            """
+            CREATE TABLE users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                role TEXT NOT NULL CHECK(role IN ('donor', 'claimer'))
+            );
+            CREATE TABLE listings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                donor_id INTEGER NOT NULL REFERENCES users(id),
+                food TEXT NOT NULL,
+                total INTEGER NOT NULL CHECK(total > 0),
+                remaining INTEGER NOT NULL CHECK(remaining >= 0),
+                diet TEXT NOT NULL,
+                location TEXT NOT NULL,
+                allergens TEXT DEFAULT NULL,
+                expires_at TEXT NOT NULL
+            );
+            CREATE TABLE claims (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                listing_id INTEGER NOT NULL REFERENCES listings(id),
+                claimer_id INTEGER NOT NULL REFERENCES users(id),
+                qty INTEGER NOT NULL CHECK(qty > 0),
+                pickup_code TEXT NOT NULL UNIQUE,
+                status TEXT NOT NULL CHECK(status IN ('reserved', 'collected', 'expired', 'cancelled')),
+                created_at TEXT NOT NULL,
+                hold_until TEXT NOT NULL
+            );
+            INSERT INTO users (id, name, role) VALUES (1, 'D1', 'donor');
+            INSERT INTO listings (id, donor_id, food, total, remaining, diet, location, allergens, expires_at)
+            VALUES (1, 1, 'Old Poha', 5, 5, 'veg', 'Malad West', '[]', '2099-01-01T00:00:00.000000Z');
+            """
+        )
+    finally:
+        conn.close()
+
+    init_db(str(db_file))
+
+    conn2 = get_connection(str(db_file))
+    try:
+        row = conn2.execute("SELECT food, photo_path FROM listings WHERE id = 1").fetchone()
+        assert row["food"] == "Old Poha"
+        assert row["photo_path"] is None
+    finally:
+        conn2.close()

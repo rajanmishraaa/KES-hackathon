@@ -411,6 +411,22 @@
                 <span>Allergens unknown</span>
               </label>
             </div>
+            <div class="form-field form-field-full">
+              <label for="post-photo" class="field-label">Add a photo (optional)</label>
+              <input
+                id="post-photo"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                class="input-control file-input"
+              />
+              <span class="muted-note">JPG, PNG, or WebP up to 5 MB. Use camera or gallery on your phone.</span>
+              <div id="post-photo-preview-wrap" class="photo-preview-wrap hidden">
+                <img id="post-photo-preview" src="" alt="Selected food preview" class="photo-preview-img" />
+                <button type="button" id="post-photo-remove" class="btn btn-secondary btn-small">
+                  Remove photo
+                </button>
+              </div>
+            </div>
           </div>
 
           <div class="form-actions">

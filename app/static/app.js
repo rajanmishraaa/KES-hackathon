@@ -11,6 +11,7 @@ const state = {
   chatHistory: [],
   initialFeedRendered: false,
   confirmingCancelIds: new Set(),
+  previewObjectUrl: null,
 };
 
 const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -92,6 +93,10 @@ const els = {
   postExpires: document.getElementById("post-expires"),
   postAllergens: document.getElementById("post-allergens"),
   postAllergensUnknown: document.getElementById("post-allergens-unknown"),
+  postPhoto: document.getElementById("post-photo"),
+  postPhotoPreviewWrap: document.getElementById("post-photo-preview-wrap"),
+  postPhotoPreview: document.getElementById("post-photo-preview"),
+  postPhotoRemove: document.getElementById("post-photo-remove"),
   postListingBtn: document.getElementById("post-listing-btn"),
   postFeedback: document.getElementById("post-feedback"),
   verifyForm: document.getElementById("verify-form"),
@@ -522,15 +527,17 @@ function buildFoodCard(item, animateIndex, keyPrefix) {
     card.style.animationDelay = `${Math.min(animateIndex * 50, 220)}ms`;
   }
 
-  const photo = matchFoodPhoto(item.food, item.diet);
-  const photoWrap = document.createElement("div");
-  photoWrap.className = "card-photo-wrap";
-
   const img = document.createElement("img");
   img.className = "card-photo";
-  img.src = photo.src;
-  img.alt = photo.alt;
   img.loading = "lazy";
+  img.addEventListener("error", () => {
+    const fallback = matchFoodPhoto(item.food, item.diet);
+    if (!img.src.endsWith(fallback.src)) {
+      img.src = fallback.src;
+      img.alt = fallback.alt;
+      illNote.classList.remove("hidden");
+    }
+  });
 
   const scrim = document.createElement("div");
   scrim.className = "card-photo-scrim";
@@ -606,6 +613,7 @@ function buildFoodCard(item, animateIndex, keyPrefix) {
 
 function updateFoodCard(card, item) {
   const img = card.querySelector(".card-photo");
+  const illNote = card.querySelector(".illustrative-note");
   const badge = card.querySelector(".expiry-badge");
   const dietBadge = card.querySelector(".diet-badge");
   const titleEl = card.querySelector(".listing-food");
@@ -617,10 +625,19 @@ function updateFoodCard(card, item) {
   const fillEl = card.querySelector(".portions-fill");
   const qtyInput = card.querySelector(".qty-input");
 
-  const photo = matchFoodPhoto(item.food, item.diet);
-  if (img && !img.src.endsWith(photo.src)) {
-    img.src = photo.src;
-    img.alt = photo.alt;
+  if (item.photo_path) {
+    if (img && !img.src.endsWith(item.photo_path)) {
+      img.src = item.photo_path;
+      img.alt = `${item.food} posted by ${item.donor_name || "donor"}`;
+    }
+    if (illNote) illNote.classList.add("hidden");
+  } else {
+    const photo = matchFoodPhoto(item.food, item.diet);
+    if (img && !img.src.endsWith(photo.src)) {
+      img.src = photo.src;
+      img.alt = photo.alt;
+    }
+    if (illNote) illNote.classList.remove("hidden");
   }
 
   if (titleEl.textContent !== item.food) titleEl.textContent = item.food;
@@ -1213,6 +1230,33 @@ els.parseForm.addEventListener("submit", async (e) => {
   }
 });
 
+function clearSelectedPhoto() {
+  if (state.previewObjectUrl) {
+    URL.revokeObjectURL(state.previewObjectUrl);
+    state.previewObjectUrl = null;
+  }
+  if (els.postPhoto) els.postPhoto.value = "";
+  if (els.postPhotoPreview) els.postPhotoPreview.src = "";
+  if (els.postPhotoPreviewWrap) els.postPhotoPreviewWrap.classList.add("hidden");
+}
+
+els.postPhoto.addEventListener("change", () => {
+  if (state.previewObjectUrl) {
+    URL.revokeObjectURL(state.previewObjectUrl);
+    state.previewObjectUrl = null;
+  }
+  const file = els.postPhoto.files && els.postPhoto.files[0];
+  if (!file) {
+    clearSelectedPhoto();
+    return;
+  }
+  state.previewObjectUrl = URL.createObjectURL(file);
+  els.postPhotoPreview.src = state.previewObjectUrl;
+  els.postPhotoPreviewWrap.classList.remove("hidden");
+});
+
+els.postPhotoRemove.addEventListener("click", clearSelectedPhoto);
+
 els.listingForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const user = currentUser();
@@ -1235,6 +1279,20 @@ els.listingForm.addEventListener("submit", async (e) => {
   els.postListingBtn.disabled = true;
   clearNotice(els.postFeedback);
 
+  let photoPath = null;
+  let uploadNotice = "";
+  const selectedFile = els.postPhoto.files && els.postPhoto.files[0];
+  if (selectedFile) {
+    try {
+      const fd = new FormData();
+      fd.append("file", selectedFile);
+      const uploaded = await apiFetch("/uploads/photo", { method: "POST", body: fd });
+      photoPath = uploaded.photo_path;
+    } catch (uploadErr) {
+      uploadNotice = ` Photo skipped (${uploadErr.message}); using default dish image.`;
+    }
+  }
+
   try {
     const created = await apiFetch("/listings", {
       method: "POST",
@@ -1248,17 +1306,19 @@ els.listingForm.addEventListener("submit", async (e) => {
         allergens: allergensList,
         allergens_unknown: unknownAllergens,
         expires_at: `${expiresVal}:00+05:30`,
+        photo_path: photoPath,
       }),
     });
 
     showNotice(
       els.postFeedback,
-      `Posted "${created.food}" (${created.total} portions) at ${created.location}.`,
-      "success"
+      `Posted "${created.food}" (${created.total} portions) at ${created.location}.${uploadNotice}`,
+      uploadNotice ? "info" : "success"
     );
     els.listingForm.reset();
     els.donorMessage.value = "";
     els.postAllergens.disabled = false;
+    clearSelectedPhoto();
     setDefaultExpiryInput();
     clearNotice(els.parseFeedback);
   } catch (err) {

@@ -88,7 +88,8 @@ def init_db(db_path: str | None = None) -> None:
                 diet TEXT NOT NULL,
                 location TEXT NOT NULL,
                 allergens TEXT DEFAULT NULL,
-                expires_at TEXT NOT NULL
+                expires_at TEXT NOT NULL,
+                photo_path TEXT DEFAULT NULL
             );
 
             CREATE TABLE IF NOT EXISTS claims (
@@ -104,8 +105,16 @@ def init_db(db_path: str | None = None) -> None:
             """
         )
         _migrate_claims_status_check(conn)
+        _migrate_listings_photo_path(conn)
     finally:
         conn.close()
+
+
+def _migrate_listings_photo_path(conn: sqlite3.Connection) -> None:
+    """Safely add photo_path column to existing listings tables without losing data."""
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(listings)").fetchall()}
+    if "photo_path" not in cols:
+        conn.execute("ALTER TABLE listings ADD COLUMN photo_path TEXT DEFAULT NULL;")
 
 
 def _migrate_claims_status_check(conn: sqlite3.Connection) -> None:
