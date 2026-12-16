@@ -253,6 +253,18 @@ function matchFoodPhoto(foodName, diet) {
   };
 }
 
+function buildMapsDirectionsUrl(location) {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent((location || "").trim())}`;
+}
+
+function buildWhatsAppShareUrl(item) {
+  const appUrl = window.location.href.split("#")[0];
+  const msg =
+    `Surplus food on SecondServe: ${item.food} (${item.remaining} portions left) at ${item.location}, ` +
+    `good until ${formatIstShort(item.expires_at)}. ${appUrl}`;
+  return `https://wa.me/?text=${encodeURIComponent(msg)}`;
+}
+
 function formatIstShort(isoStr) {
   const dt = new Date(isoStr);
   if (Number.isNaN(dt.getTime())) return isoStr;
@@ -586,6 +598,23 @@ function buildFoodCard(item, animateIndex, keyPrefix) {
     </div>
   `;
 
+  const linksRow = document.createElement("div");
+  linksRow.className = "card-links-row";
+
+  const dirLink = document.createElement("a");
+  dirLink.className = "card-action-link directions-link";
+  dirLink.target = "_blank";
+  dirLink.rel = "noopener noreferrer";
+  dirLink.textContent = "Get directions";
+
+  const shareLink = document.createElement("a");
+  shareLink.className = "card-action-link share-link";
+  shareLink.target = "_blank";
+  shareLink.rel = "noopener noreferrer";
+  shareLink.textContent = "Share";
+
+  linksRow.append(dirLink, shareLink);
+
   const bar = document.createElement("div");
   bar.className = "reserve-bar";
 
@@ -604,7 +633,7 @@ function buildFoodCard(item, animateIndex, keyPrefix) {
   btn.addEventListener("click", () => handleReserve(item.id, Number(qtyInput.value), btn));
 
   bar.append(qtyInput, btn);
-  body.append(titleEl, meta, submeta, meter, bar);
+  body.append(titleEl, meta, submeta, meter, linksRow, bar);
   card.appendChild(body);
 
   updateFoodCard(card, item);
@@ -669,6 +698,11 @@ function updateFoodCard(card, item) {
 
   const pct = Math.max(4, Math.min(100, Math.round((item.remaining / item.total) * 100)));
   fillEl.style.width = `${pct}%`;
+
+  const dirLink = card.querySelector(".directions-link");
+  const shareLink = card.querySelector(".share-link");
+  if (dirLink) dirLink.href = buildMapsDirectionsUrl(item.location);
+  if (shareLink) shareLink.href = buildWhatsAppShareUrl(item);
 
   if (qtyInput) {
     qtyInput.max = String(item.remaining);
@@ -765,6 +799,16 @@ function buildCouponCard(claim) {
   const holdEl = document.createElement("span");
   meta.append(locEl, statusEl, holdEl);
 
+  const couponLinks = document.createElement("div");
+  couponLinks.className = "coupon-links-row";
+
+  const dirLink = document.createElement("a");
+  dirLink.className = "card-action-link directions-link";
+  dirLink.target = "_blank";
+  dirLink.rel = "noopener noreferrer";
+  dirLink.textContent = "Get directions";
+  couponLinks.appendChild(dirLink);
+
   const actions = document.createElement("div");
   actions.className = "coupon-actions";
 
@@ -797,7 +841,7 @@ function buildCouponCard(claim) {
   });
 
   actions.append(cancelBtn, confirmBox);
-  main.append(title, meta, actions);
+  main.append(title, meta, couponLinks, actions);
 
   const stub = document.createElement("div");
   stub.className = "coupon-stub";
@@ -817,6 +861,7 @@ function updateCouponCard(card, claim) {
   const metaSpans = card.querySelectorAll(".listing-meta > span");
   const [locEl, statusEl, holdEl] = metaSpans;
   const actions = card.querySelector(".coupon-actions");
+  const dirLink = card.querySelector(".directions-link");
   const cancelBtn = card.querySelector(".cancel-init-btn");
   const confirmBox = card.querySelector(".cancel-confirm-box");
   const stubNote = card.querySelector(".coupon-stub-note");
@@ -826,6 +871,7 @@ function updateCouponCard(card, claim) {
   title.textContent = `${claim.food} (${claim.qty} portions)`;
   locEl.textContent = `Pickup: ${claim.location}`;
   statusEl.textContent = `Status: ${claim.status}`;
+  if (dirLink) dirLink.href = buildMapsDirectionsUrl(claim.location);
 
   if (claim.status === "reserved") {
     const hc = formatHoldCountdown(claim.hold_until);

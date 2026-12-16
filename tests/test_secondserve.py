@@ -1080,3 +1080,21 @@ def test_legacy_db_migrates_listings_photo_path(tmp_path):
         assert row["photo_path"] is None
     finally:
         conn2.close()
+
+
+def test_directions_and_whatsapp_share_links_in_frontend(client):
+    js_res = client.get("/static/app.js")
+    assert js_res.status_code == 200
+    js = js_res.text
+    assert "https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(" in js
+    assert "https://wa.me/?text=${encodeURIComponent(" in js
+    assert "window.location.href" in js
+    assert "Get directions" in js
+    assert '"Share"' in js
+    # Share function must not reference pickup codes or donor/claimer names
+    share_fn_start = js.index("function buildWhatsAppShareUrl")
+    share_fn_end = js.index("function formatIstShort")
+    share_fn_body = js[share_fn_start:share_fn_end]
+    assert "pickup_code" not in share_fn_body
+    assert "donor_name" not in share_fn_body
+    assert "claimer_name" not in share_fn_body
