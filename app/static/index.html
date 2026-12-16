@@ -3,7 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SecondServe - Campus Surplus Food Noticeboard</title>
+  <title>SecondServe - Campus Surplus Food Market</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap"
+    rel="stylesheet"
+  />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
@@ -11,11 +17,11 @@
     <div class="container header-inner">
       <div class="brand-block">
         <h1 class="site-title">SecondServe</h1>
-        <p class="site-subtitle">Campus surplus food noticeboard</p>
+        <p class="site-subtitle">Campus surplus food market</p>
       </div>
       <div class="user-switcher">
-        <label for="user-select" class="field-label">Active user</label>
-        <select id="user-select" class="input-control"></select>
+        <label for="user-select" class="field-label header-label">Active user</label>
+        <select id="user-select" class="input-control header-select"></select>
         <span id="user-role-note" class="role-note"></span>
       </div>
     </div>
@@ -32,37 +38,40 @@
   <main class="container main-content">
     <!-- FIND FOOD TAB -->
     <section id="tab-find" class="tab-panel active">
-      <div class="card summary-strip">
-        <div class="strip-left">
+      <section class="market-hero" aria-label="Market overview">
+        <div class="hero-media">
           <img
             src="/static/images/thali.jpg"
-            alt="Vegetarian campus thali meal tray"
-            class="strip-photo"
+            alt="Fresh vegetarian campus thali meal tray"
+            class="hero-photo"
           />
-          <div class="strip-copy">
-            <p class="strip-line">
-              Fresh surplus meals from campus kitchens and events. Reserve portions and pick up before expiry.
-            </p>
-            <button type="button" id="strip-donate-btn" class="btn btn-primary strip-btn">
+        </div>
+        <div class="hero-content">
+          <h2 class="hero-headline">Fresh campus meals, rescued before closing.</h2>
+          <p class="hero-subtext">
+            Surplus portions posted by campus canteens and event organizers. Reserve a coupon and pick up before expiry.
+          </p>
+          <div class="hero-actions-row">
+            <button type="button" id="strip-donate-btn" class="btn btn-primary">
               Donate food
             </button>
           </div>
+          <div class="hero-metrics" aria-label="Live summary counts">
+            <div class="hero-metric">
+              <span class="hero-metric-val" id="strip-meals-saved">0</span>
+              <span class="hero-metric-label">Meals saved</span>
+            </div>
+            <div class="hero-metric">
+              <span class="hero-metric-val" id="strip-listings-open">0</span>
+              <span class="hero-metric-label">Listings open</span>
+            </div>
+            <div class="hero-metric">
+              <span class="hero-metric-val" id="strip-meals-recovered">0</span>
+              <span class="hero-metric-label">Meals recovered</span>
+            </div>
+          </div>
         </div>
-        <div class="strip-metrics" aria-label="Live summary counts">
-          <div class="strip-metric">
-            <span class="strip-metric-val" id="strip-meals-saved">0</span>
-            <span class="strip-metric-label">Meals saved</span>
-          </div>
-          <div class="strip-metric">
-            <span class="strip-metric-val" id="strip-listings-open">0</span>
-            <span class="strip-metric-label">Listings open</span>
-          </div>
-          <div class="strip-metric">
-            <span class="strip-metric-val" id="strip-meals-recovered">0</span>
-            <span class="strip-metric-label">Meals recovered</span>
-          </div>
-        </div>
-      </div>
+      </section>
 
       <div class="find-layout">
         <aside class="filter-sidebar" aria-label="Filter listings">
@@ -93,27 +102,75 @@
                   Hiding listings with selected or unknown allergens.
                 </p>
               </div>
+              <button type="button" id="reset-filters-btn" class="btn btn-secondary btn-small hidden">
+                Clear filters
+              </button>
             </div>
           </div>
         </aside>
 
         <div class="feed-main">
           <div class="panel-header">
-            <h2>Available food</h2>
+            <h2 class="section-heading">Available food</h2>
             <span id="feed-sync-note" class="muted-note">Updates every 5s</span>
           </div>
 
           <div id="find-feedback" class="notice hidden" role="status"></div>
-          <div id="feed-loading" class="muted-note">Loading listings...</div>
-          <div id="feed-empty" class="card empty-state hidden">
-            No surplus food matches right now. Check back in a moment.
+
+          <!-- Skeleton Loading Cards -->
+          <div id="feed-loading" class="feed-grid" aria-label="Loading food listings">
+            <div class="skeleton-card">
+              <div class="skeleton-photo"></div>
+              <div class="skeleton-body">
+                <div class="skeleton-line skeleton-w-75"></div>
+                <div class="skeleton-line skeleton-w-50"></div>
+                <div class="skeleton-line skeleton-w-90"></div>
+                <div class="skeleton-btn"></div>
+              </div>
+            </div>
+            <div class="skeleton-card">
+              <div class="skeleton-photo"></div>
+              <div class="skeleton-body">
+                <div class="skeleton-line skeleton-w-75"></div>
+                <div class="skeleton-line skeleton-w-50"></div>
+                <div class="skeleton-line skeleton-w-90"></div>
+                <div class="skeleton-btn"></div>
+              </div>
+            </div>
+            <div class="skeleton-card">
+              <div class="skeleton-photo"></div>
+              <div class="skeleton-body">
+                <div class="skeleton-line skeleton-w-75"></div>
+                <div class="skeleton-line skeleton-w-50"></div>
+                <div class="skeleton-line skeleton-w-90"></div>
+                <div class="skeleton-btn"></div>
+              </div>
+            </div>
           </div>
+
+          <div id="feed-empty" class="card empty-state hidden">
+            <h3 class="empty-title" id="feed-empty-title">No surplus food listed right now</h3>
+            <p class="empty-desc" id="feed-empty-desc">
+              Campus kitchens post surplus meals before closing. Check back shortly or post a listing if you have extra food.
+            </p>
+            <div class="empty-actions">
+              <button type="button" id="empty-reset-btn" class="btn btn-secondary hidden">Reset filters</button>
+              <button type="button" id="empty-donate-btn" class="btn btn-primary">Donate food</button>
+            </div>
+          </div>
+
           <div id="feed-list" class="feed-grid"></div>
 
           <div id="claimer-holds-section" class="holds-section hidden">
-            <h3>Your reservations</h3>
+            <div class="panel-header">
+              <h2 class="section-heading">My reservations</h2>
+              <span class="muted-note">Show coupon code at pickup or cancel before expiry</span>
+            </div>
             <div id="holds-empty" class="card empty-state hidden">
-              No active or recent reservations for this user.
+              <h3 class="empty-title">No reservations yet</h3>
+              <p class="empty-desc">
+                Choose a meal card above and select "Reserve food" to receive your tear-off pickup coupon.
+              </p>
             </div>
             <div id="holds-list" class="holds-grid"></div>
           </div>
@@ -124,12 +181,12 @@
     <!-- DONATE FOOD TAB -->
     <section id="tab-donate" class="tab-panel hidden">
       <div id="donor-role-warning" class="notice notice-error hidden">
-        Switch "Active user" above to a donor to post listings or verify pickup codes.
+        Switch "Active user" in the green header above to a donor to post listings or verify pickup codes.
       </div>
 
       <div class="donate-grid">
         <div class="card section-card">
-          <h2>Post surplus food</h2>
+          <h2 class="section-heading">Post surplus food</h2>
           <form id="parse-form" class="stack-form">
             <label for="donor-message" class="field-label">Quick message (optional AI extraction)</label>
             <textarea
@@ -192,7 +249,7 @@
         </div>
 
         <div class="card section-card">
-          <h2>Verify pickup code</h2>
+          <h2 class="section-heading">Verify pickup code</h2>
           <form id="verify-form" class="verify-row">
             <div class="verify-input-wrap">
               <label for="verify-code" class="field-label">Pickup code</label>
@@ -211,7 +268,9 @@
 
           <div class="donor-claims-wrap">
             <h3>Recent claims on your listings</h3>
-            <div id="donor-claims-empty" class="muted-note hidden">No claims yet for this donor.</div>
+            <div id="donor-claims-empty" class="card empty-state hidden">
+              <p class="empty-desc">No claims yet on your listings. New reservations will appear here automatically.</p>
+            </div>
             <ul id="donor-claims-list" class="notice-list"></ul>
           </div>
         </div>
@@ -221,7 +280,7 @@
     <!-- IMPACT TAB -->
     <section id="tab-impact" class="tab-panel hidden">
       <div class="panel-header">
-        <h2>Impact summary</h2>
+        <h2 class="section-heading">Impact summary</h2>
         <span id="stats-sync-note" class="muted-note">Collected and recovered portions</span>
       </div>
 
@@ -240,25 +299,25 @@
       </div>
 
       <div class="card section-card">
-        <h3>Top donors</h3>
+        <h3 class="section-subheading">Top donors</h3>
         <div id="top-donors-empty" class="muted-note hidden">No donors recorded yet.</div>
         <div id="top-donors-list" class="donor-bar-chart"></div>
       </div>
 
       <div class="card section-card">
-        <h3>How it works</h3>
+        <h3 class="section-subheading">How it works</h3>
         <div class="how-it-works-grid">
           <div class="how-step">
             <div class="how-num">1. Post surplus</div>
             <p class="how-desc">Donors type a short note. AI extracts food, portions, location, allergens, and IST expiry for review.</p>
           </div>
           <div class="how-step">
-            <div class="how-num">2. Reserve a code</div>
-            <p class="how-desc">Claimers reserve portions atomically and receive a one-time pickup code held up to 15 minutes.</p>
+            <div class="how-num">2. Reserve a coupon</div>
+            <p class="how-desc">Claimers reserve portions atomically and receive a tear-off pickup coupon held up to 15 minutes.</p>
           </div>
           <div class="how-step">
             <div class="how-num">3. Collect or recover</div>
-            <p class="how-desc">Donors verify the code at pickup. Uncollected holds expire and return portions to the feed.</p>
+            <p class="how-desc">Donors verify the coupon at pickup. Cancelled or expired holds return portions to the market feed.</p>
           </div>
         </div>
       </div>
@@ -267,7 +326,7 @@
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <span>SecondServe - Campus Surplus Food Noticeboard</span>
+      <span>SecondServe - Campus Surplus Food Market</span>
       <span>All times displayed in IST (+05:30)</span>
     </div>
   </footer>
@@ -283,7 +342,7 @@
       </div>
       <div id="chat-messages" class="chat-messages">
         <div class="chat-msg chat-msg-assistant">
-          Ask about available food, allergens, pickup codes, or hold timers.
+          Ask about available food, allergens, pickup coupons, or hold timers.
         </div>
       </div>
       <form id="chat-form" class="chat-form">

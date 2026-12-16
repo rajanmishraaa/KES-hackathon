@@ -77,6 +77,10 @@ class ClaimVerify(BaseModel):
     pickup_code: str = Field(..., min_length=1)
 
 
+class ClaimCancel(BaseModel):
+    claimer_id: int = Field(..., gt=0)
+
+
 class TopDonor(BaseModel):
     donor_id: int
     name: str

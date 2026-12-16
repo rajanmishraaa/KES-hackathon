@@ -97,14 +97,57 @@ def init_db(db_path: str | None = None) -> None:
                 claimer_id INTEGER NOT NULL REFERENCES users(id),
                 qty INTEGER NOT NULL CHECK(qty > 0),
                 pickup_code TEXT NOT NULL UNIQUE,
-                status TEXT NOT NULL CHECK(status IN ('reserved', 'collected', 'expired')),
+                status TEXT NOT NULL CHECK(status IN ('reserved', 'collected', 'expired', 'cancelled')),
                 created_at TEXT NOT NULL,
                 hold_until TEXT NOT NULL
             );
             """
         )
+        _migrate_claims_status_check(conn)
     finally:
         conn.close()
+
+
+def _migrate_claims_status_check(conn: sqlite3.Connection) -> None:
+    """Safely rebuild claims table if an older DB lacks 'cancelled' in status CHECK."""
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'claims'"
+    ).fetchone()
+    if not row or not row["sql"] or "'cancelled'" in row["sql"]:
+        return
+
+    conn.execute("PRAGMA foreign_keys = OFF;")
+    try:
+        conn.execute("BEGIN IMMEDIATE;")
+        conn.execute(
+            """
+            CREATE TABLE claims_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                listing_id INTEGER NOT NULL REFERENCES listings(id),
+                claimer_id INTEGER NOT NULL REFERENCES users(id),
+                qty INTEGER NOT NULL CHECK(qty > 0),
+                pickup_code TEXT NOT NULL UNIQUE,
+                status TEXT NOT NULL CHECK(status IN ('reserved', 'collected', 'expired', 'cancelled')),
+                created_at TEXT NOT NULL,
+                hold_until TEXT NOT NULL
+            );
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO claims_new (id, listing_id, claimer_id, qty, pickup_code, status, created_at, hold_until)
+            SELECT id, listing_id, claimer_id, qty, pickup_code, status, created_at, hold_until FROM claims;
+            """
+        )
+        conn.execute("DROP TABLE claims;")
+        conn.execute("ALTER TABLE claims_new RENAME TO claims;")
+        conn.execute("COMMIT;")
+    except Exception:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK;")
+        raise
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON;")
 
 
 def expire_holds(conn: sqlite3.Connection, now: datetime | None = None) -> int:

@@ -25,6 +25,7 @@ from app.parser import parse_donor_message
 from app.schemas import (
     ChatRequest,
     ChatResponse,
+    ClaimCancel,
     ClaimCreate,
     ClaimOut,
     ClaimVerify,
@@ -89,6 +90,25 @@ def _row_to_claim_out(row) -> ClaimOut:
 
 def _generate_pickup_code() -> str:
     return secrets.token_hex(3).upper()
+
+
+def _fetch_claim_row(conn, claim_id: int):
+    return conn.execute(
+        """
+        SELECT
+            c.*,
+            l.food AS food,
+            l.location AS location,
+            cu.name AS claimer_name,
+            du.name AS donor_name
+        FROM claims c
+        JOIN listings l ON l.id = c.listing_id
+        JOIN users cu ON cu.id = c.claimer_id
+        JOIN users du ON du.id = l.donor_id
+        WHERE c.id = ?
+        """,
+        (claim_id,),
+    ).fetchone()
 
 
 @app.get("/", include_in_schema=False)
@@ -313,22 +333,7 @@ def create_claim(payload: ClaimCreate) -> ClaimOut:
             )
             claim_id = cur.lastrowid
 
-        row = conn.execute(
-            """
-            SELECT
-                c.*,
-                l.food AS food,
-                l.location AS location,
-                cu.name AS claimer_name,
-                du.name AS donor_name
-            FROM claims c
-            JOIN listings l ON l.id = c.listing_id
-            JOIN users cu ON cu.id = c.claimer_id
-            JOIN users du ON du.id = l.donor_id
-            WHERE c.id = ?
-            """,
-            (claim_id,),
-        ).fetchone()
+        row = _fetch_claim_row(conn, claim_id)
         return _row_to_claim_out(row)
     finally:
         conn.close()
@@ -376,22 +381,61 @@ def verify_claim(payload: ClaimVerify) -> ClaimOut:
                     detail="Claim is no longer reserved",
                 )
 
-        updated = conn.execute(
-            """
-            SELECT
-                c.*,
-                l.food AS food,
-                l.location AS location,
-                cu.name AS claimer_name,
-                du.name AS donor_name
-            FROM claims c
-            JOIN listings l ON l.id = c.listing_id
-            JOIN users cu ON cu.id = c.claimer_id
-            JOIN users du ON du.id = l.donor_id
-            WHERE c.id = ?
-            """,
-            (row["id"],),
-        ).fetchone()
+        updated = _fetch_claim_row(conn, row["id"])
+        return _row_to_claim_out(updated)
+    finally:
+        conn.close()
+
+
+@app.post("/claims/{claim_id}/cancel", response_model=ClaimOut)
+def cancel_claim(claim_id: int, payload: ClaimCancel) -> ClaimOut:
+    now = utc_now()
+    conn = get_connection()
+    try:
+        with transaction(conn):
+            expire_holds(conn, now)
+
+            row = conn.execute(
+                "SELECT id, listing_id, claimer_id, qty, status FROM claims WHERE id = ?",
+                (claim_id,),
+            ).fetchone()
+            if not row:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reservation not found")
+            if row["claimer_id"] != payload.claimer_id:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Only the claimer who made this reservation can cancel it",
+                )
+            if row["status"] != "reserved":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Reservation cannot be cancelled because status is '{row['status']}'",
+                )
+
+            res = conn.execute(
+                """
+                UPDATE claims
+                SET status = 'cancelled'
+                WHERE id = ? AND claimer_id = ? AND status = 'reserved'
+                """,
+                (claim_id, payload.claimer_id),
+            )
+            if res.rowcount != 1:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Reservation is no longer reserved",
+                )
+
+            conn.execute(
+                """
+                UPDATE listings
+                SET remaining = MIN(total, remaining + ?)
+                WHERE id = ?
+                """,
+                (row["qty"], row["listing_id"]),
+            )
+
+        updated = _fetch_claim_row(conn, claim_id)
         return _row_to_claim_out(updated)
     finally:
         conn.close()

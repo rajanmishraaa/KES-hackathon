@@ -522,3 +522,218 @@ def test_seed_creates_expected_records(tmp_path):
         assert future_listings == 5
     finally:
         conn.close()
+
+
+def test_cancel_reservation_rules_and_stats(client):
+    listing = client.post(
+        "/listings",
+        json={
+            "donor_id": 1,
+            "food": "Veg Biryani",
+            "total": 5,
+            "diet": "veg",
+            "location": "Hall A",
+            "allergens": [],
+            "expires_at": _future_iso(60),
+        },
+    ).json()
+
+    claim = client.post(
+        "/claims",
+        json={"listing_id": listing["id"], "claimer_id": 3, "qty": 3},
+    ).json()
+
+    # Wrong claimer cannot cancel
+    wrong_claimer = client.post(
+        f"/claims/{claim['id']}/cancel",
+        json={"claimer_id": 4},
+    )
+    assert wrong_claimer.status_code == 403
+
+    # Original claimer cancels once -> restores 3 portions
+    cancel_ok = client.post(
+        f"/claims/{claim['id']}/cancel",
+        json={"claimer_id": 3},
+    )
+    assert cancel_ok.status_code == 200
+    assert cancel_ok.json()["status"] == "cancelled"
+
+    feed = client.get("/listings").json()
+    assert feed[0]["remaining"] == 5
+
+    # Double cancel fails and does not add stock again
+    cancel_again = client.post(
+        f"/claims/{claim['id']}/cancel",
+        json={"claimer_id": 3},
+    )
+    assert cancel_again.status_code == 409
+    assert client.get("/listings").json()[0]["remaining"] == 5
+
+    # Cancelled code cannot be verified
+    verify_cancelled = client.post(
+        "/claims/verify",
+        json={"donor_id": 1, "pickup_code": claim["pickup_code"]},
+    )
+    assert verify_cancelled.status_code == 409
+
+    # Cancellations do not count as saved or no-show recoveries
+    stats = client.get("/stats").json()
+    assert stats["meals_saved"] == 0
+    assert stats["meals_recovered_from_no_shows"] == 0
+
+
+def test_cancel_after_expiry_does_not_double_restore(client, monkeypatch):
+    monkeypatch.setenv("HOLD_SECONDS", "1")
+    listing = client.post(
+        "/listings",
+        json={
+            "donor_id": 1,
+            "food": "Fruit Bowls",
+            "total": 5,
+            "diet": "vegan",
+            "location": "Library",
+            "allergens": [],
+            "expires_at": _future_iso(60),
+        },
+    ).json()
+
+    claim = client.post(
+        "/claims",
+        json={"listing_id": listing["id"], "claimer_id": 3, "qty": 2},
+    ).json()
+
+    time.sleep(1.2)
+
+    # Cancel races after expiry -> expiry runs first, so cancel gets 409 and stock is 5 (not 7)
+    res = client.post(
+        f"/claims/{claim['id']}/cancel",
+        json={"claimer_id": 3},
+    )
+    assert res.status_code == 409
+    assert client.get("/listings").json()[0]["remaining"] == 5
+    stats = client.get("/stats").json()
+    assert stats["meals_recovered_from_no_shows"] == 2
+    assert stats["meals_saved"] == 0
+
+
+def test_concurrent_double_cancel_and_cancel_vs_verify(client):
+    listing = client.post(
+        "/listings",
+        json={
+            "donor_id": 1,
+            "food": "Paneer Rolls",
+            "total": 4,
+            "diet": "veg",
+            "location": "Hall B",
+            "allergens": ["dairy"],
+            "expires_at": _future_iso(60),
+        },
+    ).json()
+
+    # Case A: Two concurrent cancels on same reservation
+    claim_a = client.post(
+        "/claims",
+        json={"listing_id": listing["id"], "claimer_id": 3, "qty": 2},
+    ).json()
+    barrier_a = threading.Barrier(2)
+
+    def do_cancel(cid: int) -> int:
+        with TestClient(app) as c:
+            barrier_a.wait(timeout=5)
+            return c.post(f"/claims/{cid}/cancel", json={"claimer_id": 3}).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        s1 = pool.submit(do_cancel, claim_a["id"])
+        s2 = pool.submit(do_cancel, claim_a["id"])
+        assert sorted([s1.result(), s2.result()]) == [200, 409]
+
+    assert client.get("/listings").json()[0]["remaining"] == 4
+
+    # Case B: Cancel racing with verify
+    claim_b = client.post(
+        "/claims",
+        json={"listing_id": listing["id"], "claimer_id": 3, "qty": 2},
+    ).json()
+    barrier_b = threading.Barrier(2)
+
+    def race_cancel() -> int:
+        with TestClient(app) as c:
+            barrier_b.wait(timeout=5)
+            return c.post(f"/claims/{claim_b['id']}/cancel", json={"claimer_id": 3}).status_code
+
+    def race_verify() -> int:
+        with TestClient(app) as c:
+            barrier_b.wait(timeout=5)
+            return c.post(
+                "/claims/verify",
+                json={"donor_id": 1, "pickup_code": claim_b["pickup_code"]},
+            ).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fc = pool.submit(race_cancel)
+        fv = pool.submit(race_verify)
+        c_status, v_status = fc.result(), fv.result()
+
+    assert sorted([c_status, v_status]) == [200, 409]
+    remaining = client.get("/listings").json()[0]["remaining"]
+    saved = client.get("/stats").json()["meals_saved"]
+    if c_status == 200:
+        assert remaining == 4
+        assert saved == 0
+    else:
+        assert remaining == 2
+        assert saved == 2
+
+
+def test_legacy_db_migrates_to_support_cancelled_status(tmp_path):
+    db_file = tmp_path / "legacy.db"
+    conn = get_connection(str(db_file))
+    try:
+        conn.executescript(
+            """
+            CREATE TABLE users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                role TEXT NOT NULL CHECK(role IN ('donor', 'claimer'))
+            );
+            CREATE TABLE listings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                donor_id INTEGER NOT NULL REFERENCES users(id),
+                food TEXT NOT NULL,
+                total INTEGER NOT NULL CHECK(total > 0),
+                remaining INTEGER NOT NULL CHECK(remaining >= 0),
+                diet TEXT NOT NULL,
+                location TEXT NOT NULL,
+                allergens TEXT DEFAULT NULL,
+                expires_at TEXT NOT NULL
+            );
+            CREATE TABLE claims (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                listing_id INTEGER NOT NULL REFERENCES listings(id),
+                claimer_id INTEGER NOT NULL REFERENCES users(id),
+                qty INTEGER NOT NULL CHECK(qty > 0),
+                pickup_code TEXT NOT NULL UNIQUE,
+                status TEXT NOT NULL CHECK(status IN ('reserved', 'collected', 'expired')),
+                created_at TEXT NOT NULL,
+                hold_until TEXT NOT NULL
+            );
+            INSERT INTO users (id, name, role) VALUES (1, 'D1', 'donor'), (2, 'C1', 'claimer');
+            INSERT INTO listings (id, donor_id, food, total, remaining, diet, location, allergens, expires_at)
+            VALUES (1, 1, 'Thali', 5, 4, 'veg', 'Hall B', '[]', '2099-01-01T00:00:00.000000Z');
+            INSERT INTO claims (id, listing_id, claimer_id, qty, pickup_code, status, created_at, hold_until)
+            VALUES (1, 1, 2, 1, 'ABC123', 'reserved', '2026-01-01T00:00:00.000000Z', '2099-01-01T00:00:00.000000Z');
+            """
+        )
+    finally:
+        conn.close()
+
+    # Running init_db migrates claims CHECK constraint safely
+    init_db(str(db_file))
+
+    conn2 = get_connection(str(db_file))
+    try:
+        conn2.execute("UPDATE claims SET status = 'cancelled' WHERE id = 1")
+        row = conn2.execute("SELECT status FROM claims WHERE id = 1").fetchone()
+        assert row["status"] == "cancelled"
+    finally:
+        conn2.close()

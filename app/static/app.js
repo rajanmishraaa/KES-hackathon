@@ -10,6 +10,7 @@ const state = {
   expiryRefreshPending: false,
   chatHistory: [],
   initialFeedRendered: false,
+  confirmingCancelIds: new Set(),
   statsCache: {
     meals_saved: 0,
     meals_recovered_from_no_shows: 0,
@@ -34,9 +35,14 @@ const els = {
   filterDiet: document.getElementById("filter-diet"),
   allergenFilters: document.getElementById("allergen-filters"),
   allergenUnknownNote: document.getElementById("allergen-unknown-note"),
+  resetFiltersBtn: document.getElementById("reset-filters-btn"),
   findFeedback: document.getElementById("find-feedback"),
   feedLoading: document.getElementById("feed-loading"),
   feedEmpty: document.getElementById("feed-empty"),
+  feedEmptyTitle: document.getElementById("feed-empty-title"),
+  feedEmptyDesc: document.getElementById("feed-empty-desc"),
+  emptyResetBtn: document.getElementById("empty-reset-btn"),
+  emptyDonateBtn: document.getElementById("empty-donate-btn"),
   feedList: document.getElementById("feed-list"),
   claimerHoldsSection: document.getElementById("claimer-holds-section"),
   holdsEmpty: document.getElementById("holds-empty"),
@@ -272,7 +278,7 @@ function syncRoleUi() {
     els.userRoleNote.textContent = "";
     return;
   }
-  els.userRoleNote.textContent = user.role === "donor" ? "Role: Donor" : "Role: Claimer";
+  els.userRoleNote.textContent = user.role === "donor" ? "Donor" : "Claimer";
 
   const isDonor = user.role === "donor";
   els.donorRoleWarning.classList.toggle("hidden", isDonor);
@@ -285,6 +291,18 @@ function syncRoleUi() {
 function getSelectedExcludedAllergens() {
   const boxes = els.allergenFilters.querySelectorAll('input[type="checkbox"]:checked');
   return Array.from(boxes).map((b) => b.value);
+}
+
+function hasActiveFilters() {
+  return Boolean(els.filterDiet.value) || getSelectedExcludedAllergens().length > 0;
+}
+
+function clearFilters() {
+  els.filterDiet.value = "";
+  els.allergenFilters.querySelectorAll('input[type="checkbox"]').forEach((box) => {
+    box.checked = false;
+  });
+  refreshFeedAndHolds();
 }
 
 async function refreshStripSummary(openCount) {
@@ -304,7 +322,9 @@ async function refreshStripSummary(openCount) {
 async function refreshFeedAndHolds() {
   const diet = els.filterDiet.value;
   const excluded = getSelectedExcludedAllergens();
+  const filtered = hasActiveFilters();
   els.allergenUnknownNote.classList.toggle("hidden", excluded.length === 0);
+  els.resetFiltersBtn.classList.toggle("hidden", !filtered);
 
   const params = new URLSearchParams();
   if (diet) params.set("diet", diet);
@@ -344,39 +364,54 @@ function buildFoodCard(item, isClaimer, animateIndex) {
   }
 
   const photo = matchFoodPhoto(item.food);
+  const photoWrap = document.createElement("div");
+  photoWrap.className = "card-photo-wrap";
+
   const img = document.createElement("img");
   img.className = "card-photo";
   img.src = photo.src;
   img.alt = photo.alt;
   img.loading = "lazy";
-  card.appendChild(img);
+
+  const badge = document.createElement("span");
+  badge.className = "expiry-badge";
+
+  photoWrap.append(img, badge);
+  card.appendChild(photoWrap);
 
   const body = document.createElement("div");
   body.className = "card-body";
 
-  const top = document.createElement("div");
-  top.className = "listing-top";
-  const titleEl = document.createElement("span");
+  const titleEl = document.createElement("h3");
   titleEl.className = "listing-food";
-  const portionsEl = document.createElement("span");
-  portionsEl.className = "listing-portions";
-  top.append(titleEl, portionsEl);
 
   const meta = document.createElement("div");
   meta.className = "listing-meta";
   const locEl = document.createElement("span");
   locEl.className = "listing-loc";
-  const timeEl = document.createElement("span");
-  timeEl.className = "listing-time";
-  meta.append(locEl, timeEl);
+  const untilEl = document.createElement("span");
+  untilEl.className = "listing-until";
+  meta.append(locEl, untilEl);
 
   const submeta = document.createElement("div");
   submeta.className = "listing-submeta";
 
+  const meter = document.createElement("div");
+  meter.className = "portions-meter";
+  meter.innerHTML = `
+    <div class="portions-header">
+      <span class="portions-left-text"></span>
+      <span class="muted-note portions-total-text"></span>
+    </div>
+    <div class="portions-track" aria-hidden="true">
+      <div class="portions-fill"></div>
+    </div>
+  `;
+
   const bar = document.createElement("div");
   bar.className = "reserve-bar";
 
-  body.append(top, meta, submeta, bar);
+  body.append(titleEl, meta, submeta, meter, bar);
   card.appendChild(body);
 
   updateFoodCard(card, item, isClaimer);
@@ -384,39 +419,50 @@ function buildFoodCard(item, isClaimer, animateIndex) {
 }
 
 function updateFoodCard(card, item, isClaimer) {
+  const badge = card.querySelector(".expiry-badge");
   const titleEl = card.querySelector(".listing-food");
-  const portionsEl = card.querySelector(".listing-portions");
   const locEl = card.querySelector(".listing-loc");
-  const timeEl = card.querySelector(".listing-time");
+  const untilEl = card.querySelector(".listing-until");
   const submeta = card.querySelector(".listing-submeta");
+  const leftText = card.querySelector(".portions-left-text");
+  const totalText = card.querySelector(".portions-total-text");
+  const fillEl = card.querySelector(".portions-fill");
   const bar = card.querySelector(".reserve-bar");
 
   if (titleEl.textContent !== item.food) {
     titleEl.textContent = item.food;
   }
-  const portionsText = `${item.remaining} of ${item.total} left`;
-  if (portionsEl.textContent !== portionsText) {
-    portionsEl.textContent = portionsText;
-  }
-  const locText = `Location: ${item.location}`;
+
+  const cd = formatCountdown(item.expires_at);
+  badge.setAttribute("data-expires-at", item.expires_at);
+  badge.textContent = cd.text;
+  badge.className = `expiry-badge${cd.urgent ? " badge-urgent" : ""}${cd.pulse ? " urgent-pulse" : ""}`;
+
+  const locText = `Pickup: ${item.location}`;
   if (locEl.textContent !== locText) {
     locEl.textContent = locText;
   }
-
-  const cd = formatCountdown(item.expires_at);
-  timeEl.setAttribute("data-expires-at", item.expires_at);
-  timeEl.textContent = `${cd.text} (until ${formatIstShort(item.expires_at)})`;
-  timeEl.className = `listing-time${cd.urgent ? " urgent-text" : ""}${cd.pulse ? " urgent-pulse" : ""}`;
+  const untilText = `Good until ${formatIstShort(item.expires_at)}`;
+  if (untilEl.textContent !== untilText) {
+    untilEl.textContent = untilText;
+  }
 
   const allergenText = item.allergens_unknown
     ? "Allergens: unknown"
     : item.allergens && item.allergens.length > 0
     ? `Allergens: ${item.allergens.join(", ")}`
     : "Allergens: none";
-  const subText = `Diet: ${item.diet} | ${allergenText} | ${item.donor_name || "Donor"}`;
+  const subText = `${item.diet.toUpperCase()} | ${allergenText} | ${item.donor_name || "Donor"}`;
   if (submeta.textContent !== subText) {
     submeta.textContent = subText;
   }
+
+  const leftStr = `${item.remaining} left`;
+  const totalStr = `of ${item.total} portions`;
+  if (leftText.textContent !== leftStr) leftText.textContent = leftStr;
+  if (totalText.textContent !== totalStr) totalText.textContent = totalStr;
+  const pct = Math.max(4, Math.min(100, Math.round((item.remaining / item.total) * 100)));
+  fillEl.style.width = `${pct}%`;
 
   const currentMode = bar.dataset.mode || "";
   const targetMode = isClaimer ? "claimer" : "donor";
@@ -462,6 +508,14 @@ function renderFeedInPlace() {
 
   if (state.listings.length === 0) {
     els.feedList.innerHTML = "";
+    const filtered = hasActiveFilters();
+    els.feedEmptyTitle.textContent = filtered
+      ? "No meals match your filters"
+      : "No surplus food listed right now";
+    els.feedEmptyDesc.textContent = filtered
+      ? "Try clearing your diet or allergen filters to see all available food on campus."
+      : "Campus kitchens post surplus meals before closing. Check back shortly or post extra food.";
+    els.emptyResetBtn.classList.toggle("hidden", !filtered);
     els.feedEmpty.classList.remove("hidden");
     state.initialFeedRendered = true;
     return;
@@ -498,25 +552,16 @@ function renderFeedInPlace() {
   state.initialFeedRendered = true;
 }
 
-function buildTicketCard(claim) {
+function buildCouponCard(claim) {
   const card = document.createElement("div");
-  card.className = "ticket-card";
+  card.className = "coupon-ticket";
   card.dataset.claimId = String(claim.id);
 
-  const top = document.createElement("div");
-  top.className = "ticket-top";
+  const main = document.createElement("div");
+  main.className = "coupon-main";
 
-  const title = document.createElement("span");
+  const title = document.createElement("h3");
   title.className = "listing-food";
-
-  const stub = document.createElement("div");
-  stub.className = "ticket-stub";
-  stub.innerHTML = `
-    <span class="ticket-stub-label">Pickup code</span>
-    <span class="ticket-stub-code">${escapeHtml(claim.pickup_code)}</span>
-  `;
-
-  top.append(title, stub);
 
   const meta = document.createElement("div");
   meta.className = "listing-meta";
@@ -525,18 +570,67 @@ function buildTicketCard(claim) {
   const holdEl = document.createElement("span");
   meta.append(locEl, statusEl, holdEl);
 
-  card.append(top, meta);
-  updateTicketCard(card, claim);
+  const actions = document.createElement("div");
+  actions.className = "coupon-actions";
+
+  const cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.className = "btn btn-secondary btn-small cancel-init-btn";
+  cancelBtn.textContent = "Cancel reservation";
+  cancelBtn.addEventListener("click", () => {
+    state.confirmingCancelIds.add(claim.id);
+    updateCouponCard(card, state.claims.find((c) => c.id === claim.id) || claim);
+  });
+
+  const confirmBox = document.createElement("div");
+  confirmBox.className = "cancel-confirm-box hidden";
+  confirmBox.innerHTML = `
+    <p class="cancel-confirm-text">Cancel this reservation and return portions to the feed?</p>
+    <div class="cancel-confirm-btns">
+      <button type="button" class="btn btn-danger btn-small confirm-cancel-yes">Yes, cancel</button>
+      <button type="button" class="btn btn-secondary btn-small confirm-cancel-no">Keep reservation</button>
+    </div>
+  `;
+
+  confirmBox.querySelector(".confirm-cancel-yes").addEventListener("click", async (e) => {
+    const yesBtn = e.currentTarget;
+    await handleCancelClaim(claim.id, yesBtn);
+  });
+
+  confirmBox.querySelector(".confirm-cancel-no").addEventListener("click", () => {
+    state.confirmingCancelIds.delete(claim.id);
+    updateCouponCard(card, state.claims.find((c) => c.id === claim.id) || claim);
+  });
+
+  actions.append(cancelBtn, confirmBox);
+  main.append(title, meta, actions);
+
+  const stub = document.createElement("div");
+  stub.className = "coupon-stub";
+  stub.innerHTML = `
+    <span class="coupon-stub-label">Pickup coupon</span>
+    <span class="coupon-stub-code">${escapeHtml(claim.pickup_code)}</span>
+    <span class="coupon-stub-note"></span>
+  `;
+
+  card.append(main, stub);
+  updateCouponCard(card, claim);
   return card;
 }
 
-function updateTicketCard(card, claim) {
+function updateCouponCard(card, claim) {
   const title = card.querySelector(".listing-food");
   const metaSpans = card.querySelectorAll(".listing-meta > span");
   const [locEl, statusEl, holdEl] = metaSpans;
+  const actions = card.querySelector(".coupon-actions");
+  const cancelBtn = card.querySelector(".cancel-init-btn");
+  const confirmBox = card.querySelector(".cancel-confirm-box");
+  const stubNote = card.querySelector(".coupon-stub-note");
+
+  card.classList.toggle("coupon-inactive", claim.status !== "reserved");
 
   title.textContent = `${claim.food} (${claim.qty} portions)`;
-  locEl.textContent = `Location: ${claim.location}`;
+  locEl.textContent = `Pickup: ${claim.location}`;
   statusEl.textContent = `Status: ${claim.status}`;
 
   if (claim.status === "reserved") {
@@ -545,10 +639,19 @@ function updateTicketCard(card, claim) {
     holdEl.textContent = hc.text;
     holdEl.className = `${hc.urgent ? "urgent-text" : ""}${hc.pulse ? " urgent-pulse" : ""}`;
     holdEl.classList.remove("hidden");
+
+    actions.classList.remove("hidden");
+    const confirming = state.confirmingCancelIds.has(claim.id);
+    cancelBtn.classList.toggle("hidden", confirming);
+    confirmBox.classList.toggle("hidden", !confirming);
+    stubNote.textContent = "Show code at pickup";
   } else {
+    state.confirmingCancelIds.delete(claim.id);
     holdEl.removeAttribute("data-hold-until");
     holdEl.textContent = "";
     holdEl.className = "hidden";
+    actions.classList.add("hidden");
+    stubNote.textContent = claim.status.charAt(0).toUpperCase() + claim.status.slice(1);
   }
 }
 
@@ -568,6 +671,7 @@ function renderClaimerHoldsInPlace() {
   const activeIds = new Set(state.claims.map((c) => c.id));
   for (const [id, node] of existingById.entries()) {
     if (!activeIds.has(id)) {
+      state.confirmingCancelIds.delete(id);
       node.remove();
       existingById.delete(id);
     }
@@ -576,9 +680,9 @@ function renderClaimerHoldsInPlace() {
   state.claims.forEach((claim, idx) => {
     let card = existingById.get(claim.id);
     if (card) {
-      updateTicketCard(card, claim);
+      updateCouponCard(card, claim);
     } else {
-      card = buildTicketCard(claim);
+      card = buildCouponCard(claim);
     }
     const currentAtIdx = els.holdsList.children[idx];
     if (currentAtIdx !== card) {
@@ -620,6 +724,37 @@ async function handleReserve(listingId, qty, btn) {
   }
 }
 
+async function handleCancelClaim(claimId, confirmBtn) {
+  const user = currentUser();
+  if (!user || user.role !== "claimer") {
+    showNotice(els.findFeedback, "Select the claimer user first.", "error");
+    return;
+  }
+
+  confirmBtn.disabled = true;
+  clearNotice(els.findFeedback);
+  try {
+    const cancelled = await apiFetch(`/claims/${claimId}/cancel`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ claimer_id: user.id }),
+    });
+    state.confirmingCancelIds.delete(claimId);
+    showNotice(
+      els.findFeedback,
+      `Cancelled reservation for ${cancelled.qty} portions of ${cancelled.food}. Portions returned to the feed.`,
+      "info"
+    );
+    await refreshFeedAndHolds();
+  } catch (err) {
+    state.confirmingCancelIds.delete(claimId);
+    showNotice(els.findFeedback, err.message, "error");
+    await refreshFeedAndHolds();
+  } finally {
+    confirmBtn.disabled = false;
+  }
+}
+
 async function refreshDonorClaims() {
   const user = currentUser();
   if (!user || user.role !== "donor") {
@@ -646,9 +781,9 @@ async function refreshDonorClaims() {
         holdHtml = `<span class="${hc.urgent ? "urgent-text" : ""}${hc.pulse ? " urgent-pulse" : ""}" data-hold-until="${escapeHtml(c.hold_until)}">${hc.text}</span>`;
       }
       li.innerHTML = `
-        <div class="listing-top">
-          <span class="listing-food">${escapeHtml(c.food)} - ${c.qty} portions</span>
-          <span class="listing-submeta">Status: <strong>${escapeHtml(c.status)}</strong></span>
+        <div class="listing-meta">
+          <strong>${escapeHtml(c.food)} - ${c.qty} portions</strong>
+          <span>Status: <strong>${escapeHtml(c.status)}</strong></span>
         </div>
         <div class="listing-submeta">
           Claimer: ${escapeHtml(c.claimer_name)} ${holdHtml ? " | " + holdHtml : ""}
@@ -729,8 +864,12 @@ function tickCountdowns() {
   document.querySelectorAll("[data-expires-at]").forEach((el) => {
     const iso = el.getAttribute("data-expires-at");
     const cd = formatCountdown(iso);
-    el.textContent = `${cd.text} (until ${formatIstShort(iso)})`;
-    el.classList.toggle("urgent-text", cd.urgent);
+    el.textContent = cd.text;
+    if (el.classList.contains("expiry-badge")) {
+      el.classList.toggle("badge-urgent", cd.urgent);
+    } else {
+      el.classList.toggle("urgent-text", cd.urgent);
+    }
     el.classList.toggle("urgent-pulse", cd.pulse);
     if (cd.expired) expiredNow = true;
   });
@@ -758,10 +897,14 @@ els.tabBtns.forEach((btn) => {
 });
 
 els.stripDonateBtn.addEventListener("click", () => switchTab("donate"));
+els.emptyDonateBtn.addEventListener("click", () => switchTab("donate"));
+els.resetFiltersBtn.addEventListener("click", clearFilters);
+els.emptyResetBtn.addEventListener("click", clearFilters);
 
 els.userSelect.addEventListener("change", () => {
   state.currentUserId = Number(els.userSelect.value);
   localStorage.setItem("secondserve_user_id", String(state.currentUserId));
+  state.confirmingCancelIds.clear();
   clearNotice(els.findFeedback);
   clearNotice(els.postFeedback);
   clearNotice(els.verifyFeedback);
