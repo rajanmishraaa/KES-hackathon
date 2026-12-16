@@ -1,8 +1,21 @@
 # Image Credits
 
-Images in `app/static/images/` were generated using the project's `image-generator` tool (Nano Banana) in a consistent warm sunlit Indian dining/kitchen style, compressed for web delivery, and contain no text or logos. Food cards display an `"Illustrative image"` caption.
+All images in `app/static/images/` are compressed under 200 KB each for web delivery. Food cards display an `"Illustrative image"` caption.
 
-## Active Images
+## Wikimedia Commons Licensed Food Photos
+
+| Local file | Dish match | Author | License | Source |
+| :--- | :--- | :--- | :--- | :--- |
+| `vada-pav.jpg` | Vada pav | Rutvi Mistry | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Vada_Pav-Indian_street_food.JPG |
+| `pav-bhaji.jpg` | Pav bhaji | Rishika Palvankar | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Pav_Bhaji.jpg |
+| `idli.jpg` | Idli | Soumya dey | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Idli_Sambar.JPG |
+| `dosa.jpg` | Dosa | Billjones94 | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:A_plate_of_South_Indian_Masala_Dosa.jpg |
+| `pizza.jpg` | Pizza | Aaron Landry | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:D.O.C._Margherita_Pizza_at_Punch_Pizza_St_Paul_(2198174643).jpg |
+| `burger.jpg` | Burger | bradley j | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Veggie_burger_flickr_user_bradleyj_creative_commons.jpg |
+| `noodles.jpg` | Noodles | Aparna Balasubramanian | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Hakka_Noodles.JPG |
+| `cake.jpg` | Cake | Abhinav Goswami | CC0 | https://commons.wikimedia.org/wiki/File:Sliced_chocolate_cake.jpg |
+
+## AI-Generated Project Images
 
 | Local file | Usage | Subject | Source |
 | :--- | :--- | :--- | :--- |
@@ -20,7 +33,3 @@ Images in `app/static/images/` were generated using the project's `image-generat
 | `fruit.jpg` | Fruit & oat cup cards | Layered mango, pomegranate, banana, and toasted oat cups | AI-generated (`image-generator`) |
 | `fallback.jpg` | Neutral unmatched fallback | Closed stainless steel tiffin container and kraft box | AI-generated (`image-generator`) |
 | `empty-state.jpg` | Empty feed, reservations & donor states | Sunlit ceramic plate, sage linen napkin, and wooden spoon | AI-generated (`image-generator`) |
-
-## Pending Quota Note
-
-Additional requested dish photos and fresh city/community hero variations could not be generated in this session because the image-generation model quota returned `HTTP 429 RESOURCE_EXHAUSTED` (reset in ~4h 31m). Unmatched items safely fall back to the neutral covered container image (`fallback.jpg`).

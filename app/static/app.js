@@ -201,6 +201,30 @@ function matchFoodPhoto(foodName, diet) {
   if (q.includes("biryani")) {
     return { src: "/static/images/biryani.jpg", alt: `Illustrative photo of ${foodName || "veg biryani"}` };
   }
+  if (q.includes("vada pav")) {
+    return { src: "/static/images/vada-pav.jpg", alt: `Illustrative photo of ${foodName || "Mumbai vada pav"}` };
+  }
+  if (q.includes("pav bhaji")) {
+    return { src: "/static/images/pav-bhaji.jpg", alt: `Illustrative photo of ${foodName || "pav bhaji"}` };
+  }
+  if (q.includes("idli")) {
+    return { src: "/static/images/idli.jpg", alt: `Illustrative photo of ${foodName || "idli sambar"}` };
+  }
+  if (q.includes("dosa")) {
+    return { src: "/static/images/dosa.jpg", alt: `Illustrative photo of ${foodName || "masala dosa"}` };
+  }
+  if (q.includes("pizza")) {
+    return { src: "/static/images/pizza.jpg", alt: `Illustrative photo of ${foodName || "margherita pizza"}` };
+  }
+  if (q.includes("burger")) {
+    return { src: "/static/images/burger.jpg", alt: `Illustrative photo of ${foodName || "burger"}` };
+  }
+  if (q.includes("noodle") || q.includes("chowmein") || q.includes("hakka")) {
+    return { src: "/static/images/noodles.jpg", alt: `Illustrative photo of ${foodName || "hakka noodles"}` };
+  }
+  if (q.includes("cake") || q.includes("brownie") || q.includes("pastry") || q.includes("muffin")) {
+    return { src: "/static/images/cake.jpg", alt: `Illustrative photo of ${foodName || "cake"}` };
+  }
   if (q.includes("samosa")) {
     return { src: "/static/images/samosa.jpg", alt: `Illustrative photo of ${foodName || "samosa"}` };
   }

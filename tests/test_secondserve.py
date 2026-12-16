@@ -59,6 +59,14 @@ def test_frontend_and_users_endpoint(client):
         "/static/images/sandwiches.jpg",
         "/static/images/rice-bowl.jpg",
         "/static/images/samosa.jpg",
+        "/static/images/vada-pav.jpg",
+        "/static/images/pav-bhaji.jpg",
+        "/static/images/idli.jpg",
+        "/static/images/dosa.jpg",
+        "/static/images/pizza.jpg",
+        "/static/images/burger.jpg",
+        "/static/images/noodles.jpg",
+        "/static/images/cake.jpg",
         "/static/images/fruit.jpg",
         "/static/images/fallback.jpg",
         "/static/images/empty-state.jpg",
@@ -531,7 +539,9 @@ def test_seed_creates_expected_records(tmp_path):
         donor_names = {r["name"] for r in donors}
         assert "Spice Garden Restaurant" in donor_names
         assert "Sunrise Bakery & Caterers" in donor_names
-        assert any("Wedding Hall" in r["location"] for r in listings)
+        joined_locs = " ".join(r["location"] for r in listings)
+        for area in ("Kandivali", "Borivali", "Malad", "Andheri", "Bandra"):
+            assert area in joined_locs
     finally:
         conn.close()
 
