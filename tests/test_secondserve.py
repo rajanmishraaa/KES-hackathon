@@ -532,7 +532,7 @@ def test_seed_creates_expected_records(tmp_path):
     try:
         donors = conn.execute("SELECT name FROM users WHERE role = 'donor'").fetchall()
         claimers = conn.execute("SELECT name FROM users WHERE role = 'claimer'").fetchall()
-        listings = conn.execute("SELECT location FROM listings").fetchall()
+        listings = conn.execute("SELECT food, location, included_items FROM listings").fetchall()
         now_str = to_utc_str(datetime.now(timezone.utc))
         future_listings = conn.execute(
             "SELECT COUNT(*) FROM listings WHERE expires_at > ?", (now_str,)
@@ -547,6 +547,11 @@ def test_seed_creates_expected_records(tmp_path):
         joined_locs = " ".join(r["location"] for r in listings)
         for area in ("Kandivali", "Borivali", "Malad", "Andheri", "Bandra"):
             assert area in joined_locs
+        thali_rows = [r for r in listings if "thali" in r["food"].lower()]
+        assert len(thali_rows) == 1
+        assert thali_rows[0]["included_items"] is not None
+        assert "roti" in thali_rows[0]["included_items"]
+        assert "gulab jamun" in thali_rows[0]["included_items"]
     finally:
         conn.close()
 
@@ -1205,17 +1210,22 @@ const sandbox = {
   window: {
     matchMedia: () => ({ matches: false }),
     location: { href: "http://127.0.0.1:8000/" },
+    history: { pushState: () => {}, back: () => {} },
+    scrollTo: () => {},
     addEventListener: () => {},
     scrollY: 0,
   },
-  document: {
-    body: makeEl("body"),
-    getElementById: () => makeEl(),
-    querySelector: () => makeEl(),
-    querySelectorAll: () => [],
-    addEventListener: () => {},
-    createElement: (tag) => makeEl(tag),
-  },
+  document: (() => {
+    const byId = {};
+    return {
+      body: makeEl("body"),
+      getElementById: (id) => (byId[id] || (byId[id] = makeEl())),
+      querySelector: () => makeEl(),
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+      createElement: (tag) => makeEl(tag),
+    };
+  })(),
 };
 sandbox.window.document = sandbox.document;
 vm.createContext(sandbox);
@@ -1290,6 +1300,43 @@ sandbox.populateProfileView(
     recent_comments: [{ id: 1, food: "Thali", rating: 5, comment: "Great!", created_at: new Date().toISOString() }],
   }
 );
+
+vm.runInContext(`
+  state.listings = [{
+    id: 55,
+    donor_id: 1,
+    donor_name: "Spice Garden",
+    donor_average_rating: 4.5,
+    donor_rating_count: 2,
+    food: "Home-Style Veg Thali",
+    total: 10,
+    remaining: 5,
+    diet: "veg",
+    location: "Bandra West",
+    allergens: ["dairy"],
+    allergens_unknown: false,
+    expires_at: new Date(Date.now() + 3600 * 1000).toISOString(),
+    photo_path: null,
+    included_items: ["3 roti", "dal", "rice"],
+    is_expired: false,
+  }];
+  openFoodDetail(55);
+  els.detailQtyInput.value = "3";
+  syncFoodDetailOverlay({ ...state.listings[0], remaining: 4 }, { preserveQty: true });
+  if (els.detailQtyInput.value !== "3") throw new Error("Expected detailQtyInput to keep 3 across refresh");
+  syncFoodDetailOverlay({ ...state.listings[0], remaining: 0 }, { preserveQty: true });
+  if (!els.detailReserveBtn.disabled) throw new Error("Expected sold-out listing to disable detail Reserve");
+  syncFoodDetailOverlay({ ...state.listings[0], is_expired: true }, { preserveQty: true });
+  if (!els.detailReserveBtn.disabled) throw new Error("Expected expired listing to disable detail Reserve");
+  closeFoodDetail();
+
+  addPostIncludedItemsFromInput("3 roti, paneer sabzi");
+  if (!hasDairyTriggerInItems(state.postIncludedItems)) throw new Error("Expected paneer to trigger dairy prompt");
+  toggleThaliSuggestion("curd");
+  if (!state.postIncludedItems.includes("curd")) throw new Error("Expected curd chip toggle to add curd");
+  toggleThaliSuggestion("curd");
+  if (state.postIncludedItems.includes("curd")) throw new Error("Expected second toggle to remove curd");
+`, sandbox);
 """
     res = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
     assert res.returncode == 0, f"Node check failed:\n{res.stderr}"
@@ -1538,3 +1585,193 @@ def test_legacy_db_migrates_without_losing_data_and_adds_feedback(tmp_path):
         assert fb_row["comment"] == "Preserved data works!"
     finally:
         conn2.close()
+
+
+def test_included_items_listing_and_detail_endpoint(client):
+    items = ["3 roti", "paneer sabzi", "dal", "rice", "pickle", "onion", "gulab jamun"]
+    with_items = client.post(
+        "/listings",
+        json={
+            "donor_id": 1,
+            "food": "Deluxe Veg Thali",
+            "total": 4,
+            "diet": "veg",
+            "location": "Bandra West",
+            "allergens": ["dairy", "gluten"],
+            "expires_at": _future_iso(120),
+            "included_items": items,
+        },
+    )
+    assert with_items.status_code == 201
+    created = with_items.json()
+    assert created["included_items"] == items
+    assert created["donor_average_rating"] is None
+    assert created["donor_rating_count"] == 0
+
+    without_items = client.post(
+        "/listings",
+        json={
+            "donor_id": 1,
+            "food": "Plain Rice Box",
+            "total": 3,
+            "diet": "veg",
+            "location": "Andheri West",
+            "allergens": [],
+            "expires_at": _future_iso(120),
+        },
+    ).json()
+    assert without_items["included_items"] == []
+
+    # Claimer reserves and collects one portion, then rates donor -> detail shows rating
+    c1 = client.post("/claims", json={"listing_id": created["id"], "claimer_id": 3, "qty": 1}).json()
+    client.post("/claims/verify", json={"donor_id": 1, "pickup_code": c1["pickup_code"]})
+    client.post(f"/claims/{c1['id']}/feedback", json={"claimer_id": 3, "rating": 5, "comment": "Nice"})
+
+    detail = client.get(f"/listings/{created['id']}").json()
+    assert detail["included_items"] == items
+    assert detail["remaining"] == 3
+    assert detail["donor_average_rating"] == 5.0
+    assert detail["donor_rating_count"] == 1
+    assert detail["is_expired"] is False
+
+    # Sell out remaining 3 portions -> removed from active feed, still inspectable via /listings/{id} with remaining=0
+    client.post("/claims", json={"listing_id": created["id"], "claimer_id": 4, "qty": 3})
+    assert all(x["id"] != created["id"] for x in client.get("/listings").json())
+    sold_out_detail = client.get(f"/listings/{created['id']}").json()
+    assert sold_out_detail["remaining"] == 0
+    assert sold_out_detail["is_expired"] is False
+
+
+def test_parser_never_invents_included_items_and_extracts_written_ones(client, monkeypatch):
+    # 1. Regex fallback extracts explicitly written items in parentheses / with-clause
+    r_written = client.post(
+        "/listings/parse",
+        json={"text": "20 veg thalis (3 roti, paneer sabzi, dal, rice, pickle) at Bandra West till 11:30 pm"},
+    )
+    assert r_written.status_code == 200
+    d_written = r_written.json()
+    assert d_written["included_items"] == ["3 roti", "paneer sabzi", "dal", "rice", "pickle"]
+
+    # 2. Regex fallback returns [] when no contents are written
+    r_plain = client.post("/listings/parse", json={"text": "40 veg thalis at Hall B"})
+    assert r_plain.status_code == 200
+    assert r_plain.json()["included_items"] == []
+
+    # 3. Even if an LLM hallucinates items not in the message, server strips them
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setenv("GROQ_API_KEY", "fake-groq-key")
+
+    class HallucinatingGroqResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": (
+                                '{"food": "Veg Thalis", "total": 40, "diet": "veg", '
+                                '"location": "Hall B", "expires_at": "2099-12-16T16:00:00+05:30", '
+                                '"allergens": ["dairy", "gluten"], '
+                                '"included_items": ["roti", "dal", "rice", "papad"]}'
+                            )
+                        }
+                    }
+                ]
+            }
+
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: HallucinatingGroqResp())
+    parsed_no_invent = client.post(
+        "/listings/parse",
+        json={"text": "40 veg thalis at Hall B, good till 4 pm"},
+    ).json()
+    assert parsed_no_invent["source"] == "groq"
+    assert parsed_no_invent["included_items"] == []
+
+    # 4. Items genuinely written in the message ARE kept
+    parsed_written_llm = client.post(
+        "/listings/parse",
+        json={"text": "40 veg thalis with roti, dal and rice at Hall B, good till 4 pm"},
+    ).json()
+    assert parsed_written_llm["included_items"] == ["roti", "dal", "rice"]
+
+
+def test_legacy_db_migrates_listings_included_items_preserving_data(tmp_path):
+    db_file = tmp_path / "legacy_pre_included.db"
+    conn = get_connection(str(db_file))
+    try:
+        conn.executescript(
+            """
+            CREATE TABLE users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                role TEXT NOT NULL CHECK(role IN ('donor', 'claimer'))
+            );
+            CREATE TABLE listings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                donor_id INTEGER NOT NULL REFERENCES users(id),
+                food TEXT NOT NULL,
+                total INTEGER NOT NULL CHECK(total > 0),
+                remaining INTEGER NOT NULL CHECK(remaining >= 0),
+                diet TEXT NOT NULL,
+                location TEXT NOT NULL,
+                allergens TEXT DEFAULT NULL,
+                expires_at TEXT NOT NULL,
+                photo_path TEXT DEFAULT NULL
+            );
+            CREATE TABLE claims (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                listing_id INTEGER NOT NULL REFERENCES listings(id),
+                claimer_id INTEGER NOT NULL REFERENCES users(id),
+                qty INTEGER NOT NULL CHECK(qty > 0),
+                pickup_code TEXT NOT NULL UNIQUE,
+                status TEXT NOT NULL CHECK(status IN ('reserved', 'collected', 'expired', 'cancelled')),
+                created_at TEXT NOT NULL,
+                hold_until TEXT NOT NULL
+            );
+            CREATE TABLE feedback (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                claim_id INTEGER NOT NULL UNIQUE REFERENCES claims(id),
+                listing_id INTEGER NOT NULL REFERENCES listings(id),
+                donor_id INTEGER NOT NULL REFERENCES users(id),
+                claimer_id INTEGER NOT NULL REFERENCES users(id),
+                rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+                comment TEXT DEFAULT NULL,
+                created_at TEXT NOT NULL
+            );
+            INSERT INTO users (id, name, role) VALUES (1, 'Donor Keep', 'donor');
+            INSERT INTO listings (id, donor_id, food, total, remaining, diet, location, allergens, expires_at)
+            VALUES (1, 1, 'Preserved Sabzi', 7, 5, 'veg', 'Bandra West', '[]', '2099-01-01T00:00:00.000000Z');
+            """
+        )
+    finally:
+        conn.close()
+
+    init_db(str(db_file))
+
+    conn2 = get_connection(str(db_file))
+    try:
+        row = conn2.execute("SELECT food, remaining, included_items FROM listings WHERE id = 1").fetchone()
+        assert row["food"] == "Preserved Sabzi"
+        assert row["remaining"] == 5
+        assert row["included_items"] is None
+    finally:
+        conn2.close()
+
+
+def test_frontend_includes_thali_suggestions_dairy_prompt_and_detail_overlay(client):
+    html = client.get("/").text
+    assert 'id="thali-suggestions-wrap"' in html
+    for item in ("roti", "sabzi", "dal", "rice", "pickle", "onion", "papad", "salad", "sweet", "curd"):
+        assert f'data-item="{item}"' in html
+    assert 'id="dairy-allergen-prompt"' in html
+    assert 'id="food-detail-overlay"' in html
+    assert 'id="detail-close-btn"' in html
+    assert "Contents not listed by donor" in html
+
+    js = client.get("/static/app.js").text
+    assert "handleDetailReserve" in js
+    assert "pushState" in js
+    assert "popstate" in js
+    assert "hasDairyTriggerInItems" in js

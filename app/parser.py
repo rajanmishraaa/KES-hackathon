@@ -104,6 +104,75 @@ def _extract_time_ist(text: str, now_ist: datetime) -> tuple[str | None, tuple[i
     return candidate.isoformat(timespec="minutes"), match.span(), False
 
 
+def _filter_written_items(raw_items: Any, original_text: str, food_name: str | None = None) -> list[str]:
+    """Keep only included items explicitly mentioned in the donor's message; never invent contents."""
+    if not isinstance(raw_items, list):
+        return []
+    text_tokens = set(re.findall(r"[a-z0-9]+", original_text.lower()))
+    food_low = (food_name or "").strip().lower()
+    seen: set[str] = set()
+    kept: list[str] = []
+    for raw in raw_items:
+        item = " ".join(str(raw).strip().split())
+        if not item:
+            continue
+        low = item.lower()
+        if food_low and low == food_low:
+            continue
+        tokens = re.findall(r"[a-z0-9]+", low)
+        meaningful = [t for t in tokens if len(t) >= 2] or tokens
+        # Every meaningful token in the item must actually appear in the donor's original message
+        if not meaningful or not all(t in text_tokens for t in meaningful):
+            continue
+        if low in seen:
+            continue
+        seen.add(low)
+        kept.append(item)
+    return kept
+
+
+def _extract_regex_included_items(text: str) -> tuple[list[str], str]:
+    """Extract explicitly written included items from regex phrases or parentheses."""
+    working = text
+    raw_segment = ""
+
+    paren_match = re.search(r"\(([^()]{3,200})\)", working)
+    if paren_match:
+        candidate = paren_match.group(1)
+        if "," in candidate or re.search(r"\b(?:and|&)\b", candidate, re.IGNORECASE):
+            raw_segment = candidate
+            working = (working[: paren_match.start()] + " " + working[paren_match.end() :]).strip()
+
+    if not raw_segment:
+        phrase_match = re.search(
+            r"\b(?:includes?|including|with|contains?)\s+([^.;]+?)(?=\s*(?:\b(?:at|in|near|from|good|till|until|before|by|left|available)\b|$))",
+            working,
+            re.IGNORECASE,
+        )
+        if phrase_match:
+            candidate = phrase_match.group(1)
+            if "," in candidate or re.search(r"\b(?:and|&)\b", candidate, re.IGNORECASE):
+                raw_segment = candidate
+                working = (working[: phrase_match.start()] + " " + working[phrase_match.end() :]).strip()
+
+    if not raw_segment:
+        return [], text
+
+    parts = [p.strip(" .:-") for p in re.split(r",|\s+&\s+|\band\b", raw_segment, flags=re.IGNORECASE)]
+    items: list[str] = []
+    seen: set[str] = set()
+    for p in parts:
+        cleaned = " ".join(p.split())
+        if len(cleaned) < 2 or not any(ch.isalpha() for ch in cleaned):
+            continue
+        low = cleaned.lower()
+        if low in seen:
+            continue
+        seen.add(low)
+        items.append(cleaned)
+    return items, working
+
+
 def regex_parse_message(
     text: str,
     now_ist: datetime | None = None,
@@ -118,26 +187,28 @@ def regex_parse_message(
     if time_span:
         wo_time = (cleaned[: time_span[0]] + " " + cleaned[time_span[1] :]).strip(" ,.-")
 
+    included_items, wo_items = _extract_regex_included_items(wo_time)
+
     diet: str | None = None
-    diet_match = re.search(r"\b(non[- ]?veg(?:etarian)?|vegan|veg(?:etarian)?)\b", wo_time, re.IGNORECASE)
+    diet_match = re.search(r"\b(non[- ]?veg(?:etarian)?|vegan|veg(?:etarian)?)\b", wo_items, re.IGNORECASE)
     if diet_match:
         diet = _normalize_diet(diet_match.group(1))
 
     total: int | None = None
-    qty_match = re.search(r"\b([1-9]\d{0,3})\b", wo_time)
+    qty_match = re.search(r"\b([1-9]\d{0,3})\b", wo_items)
     if qty_match:
         total = int(qty_match.group(1))
 
     location: str | None = None
     loc_match = re.search(
         r"\b(?:at|in|near|from)\s+([A-Za-z0-9][A-Za-z0-9\s\-&]{1,40}?)(?=\s*(?:,|;|\b(?:good|till|until|before|by)\b|$))",
-        wo_time,
+        wo_items,
         re.IGNORECASE,
     )
     if loc_match:
         location = loc_match.group(1).strip(" ,.-")
 
-    food_str = wo_time
+    food_str = wo_items
     if loc_match:
         food_str = (food_str[: loc_match.start()] + " " + food_str[loc_match.end() :]).strip()
     if qty_match:
@@ -169,6 +240,7 @@ def regex_parse_message(
             source="empty_fallback",
             allergens=None,
             allergens_unknown=True,
+            included_items=[],
             warning="Could not extract details automatically. Fill in the form manually.",
             api_error=api_error,
         )
@@ -188,6 +260,7 @@ def regex_parse_message(
         expires_at=expires_at,
         allergens=allergens,
         allergens_unknown=allergens_unknown,
+        included_items=included_items,
         source="regex_fallback",
         warning=warning,
         api_error=api_error,
@@ -207,7 +280,9 @@ def _extraction_prompt(text: str, now_ist: datetime) -> str:
         "IMPORTANT: If the mentioned time has already passed today relative to the current IST time and the message "
         'does NOT explicitly say "tomorrow" or a future date, you MUST return null for "expires_at" instead of guessing tomorrow.\n'
         '- "allergens": array of lowercase strings (e.g. ["dairy", "gluten", "nuts", "peanuts", "soy", "eggs", "sesame"]), '
-        "[] if definitely allergen-free, or null if uncertain.\n\n"
+        "[] if definitely allergen-free, or null if uncertain.\n"
+        '- "included_items": array of strings listing ONLY items explicitly written in the donor message as part of the package '
+        '(e.g. ["3 roti", "paneer sabzi", "dal", "rice"]). NEVER invent, guess, or assume items not written in the message; return [] if none are listed.\n\n'
         f"Donor message: {text}"
     )
 
@@ -270,6 +345,8 @@ def _validate_extracted_dict(
     if not any([food, total, diet, location, expires_at]):
         raise ValueError("Model returned empty fields")
 
+    included_items = _filter_written_items(data.get("included_items"), original_text, food)
+
     warning: str | None = None
     if expires_at is None:
         warning = "Expiry time has already passed or could not be determined. Please fix the expiry time before posting."
@@ -282,6 +359,7 @@ def _validate_extracted_dict(
         expires_at=expires_at,
         allergens=allergens,
         allergens_unknown=allergens_unknown,
+        included_items=included_items,
         source=source,
         warning=warning,
         api_error=None,

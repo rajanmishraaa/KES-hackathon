@@ -19,12 +19,15 @@ class ListingCreate(BaseModel):
     allergens_unknown: bool = False
     expires_at: datetime
     photo_path: str | None = None
+    included_items: list[str] | None = None
 
 
 class ListingOut(BaseModel):
     id: int
     donor_id: int
     donor_name: str = ""
+    donor_average_rating: float | None = None
+    donor_rating_count: int = 0
     food: str
     total: int
     remaining: int
@@ -34,6 +37,8 @@ class ListingOut(BaseModel):
     allergens_unknown: bool
     expires_at: str
     photo_path: str | None = None
+    included_items: list[str] = Field(default_factory=list)
+    is_expired: bool = False
 
 
 class ListingParseRequest(BaseModel):
@@ -48,6 +53,7 @@ class ListingParseOut(BaseModel):
     expires_at: str | None = None
     allergens: list[str] | None = None
     allergens_unknown: bool = True
+    included_items: list[str] = Field(default_factory=list)
     source: str
     warning: str | None = None
     api_error: str | None = None
@@ -146,6 +152,7 @@ class DonorListingSummary(BaseModel):
     expires_at: str
     status: str
     photo_path: str | None = None
+    included_items: list[str] = Field(default_factory=list)
 
 
 class DonorDashboardOut(BaseModel):

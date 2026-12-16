@@ -484,6 +484,40 @@
               </label>
             </div>
             <div class="form-field form-field-full">
+              <label for="post-item-input" class="field-label">What's included (optional)</label>
+              <div class="included-input-row">
+                <input
+                  id="post-item-input"
+                  type="text"
+                  class="input-control"
+                  placeholder="e.g. 3 roti, paneer sabzi, dal, rice, pickle, gulab jamun"
+                />
+                <button type="button" id="post-item-add-btn" class="btn btn-secondary">Add item</button>
+              </div>
+              <div id="thali-suggestions-wrap" class="thali-suggestions hidden">
+                <span class="muted-note">Thali suggestions (tap to select):</span>
+                <div id="thali-suggestions-chips" class="suggestion-chips-row">
+                  <button type="button" class="suggest-chip" data-item="roti">roti</button>
+                  <button type="button" class="suggest-chip" data-item="sabzi">sabzi</button>
+                  <button type="button" class="suggest-chip" data-item="dal">dal</button>
+                  <button type="button" class="suggest-chip" data-item="rice">rice</button>
+                  <button type="button" class="suggest-chip" data-item="pickle">pickle</button>
+                  <button type="button" class="suggest-chip" data-item="onion">onion</button>
+                  <button type="button" class="suggest-chip" data-item="papad">papad</button>
+                  <button type="button" class="suggest-chip" data-item="salad">salad</button>
+                  <button type="button" class="suggest-chip" data-item="sweet">sweet</button>
+                  <button type="button" class="suggest-chip" data-item="curd">curd</button>
+                </div>
+              </div>
+              <div id="post-items-list" class="included-tags-list" aria-live="polite"></div>
+              <div id="dairy-allergen-prompt" class="notice notice-info dairy-prompt hidden" role="status">
+                <span>Contains curd or paneer. Please check the <strong>Dairy</strong> allergen above.</span>
+                <button type="button" id="dairy-allergen-add-btn" class="btn btn-secondary btn-small">
+                  Add dairy allergen
+                </button>
+              </div>
+            </div>
+            <div class="form-field form-field-full">
               <label for="post-photo" class="field-label">Add a photo (optional)</label>
               <input
                 id="post-photo"
@@ -553,6 +587,144 @@
       <span>All times displayed in IST (+05:30) | Illustrative food photography</span>
     </div>
   </footer>
+
+  <div
+    id="food-detail-overlay"
+    class="food-detail-overlay hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="detail-food-title"
+  >
+    <div class="detail-topbar">
+      <div class="container detail-topbar-inner">
+        <span class="detail-topbar-label">Food details</span>
+        <button
+          type="button"
+          id="detail-close-btn"
+          class="detail-close-btn"
+          aria-label="Close food details"
+          title="Close (Esc)"
+        >
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="detail-scroll-body">
+      <div class="container detail-grid">
+        <div class="detail-media-col">
+          <div class="detail-photo-wrap">
+            <img id="detail-photo" src="" alt="" class="detail-photo" />
+            <div class="card-photo-scrim" aria-hidden="true"></div>
+            <span id="detail-diet-badge" class="diet-badge"></span>
+            <span id="detail-expiry-badge" class="expiry-badge"></span>
+            <span id="detail-illustrative-note" class="illustrative-note">Illustrative image</span>
+          </div>
+          <div class="card-links-row detail-links-row">
+            <a
+              id="detail-directions-link"
+              class="card-action-link directions-link"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Get directions
+            </a>
+            <a
+              id="detail-share-link"
+              class="card-action-link share-link"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Share
+            </a>
+          </div>
+        </div>
+
+        <div class="detail-info-col">
+          <h2 id="detail-food-title" class="detail-title"></h2>
+
+          <div class="detail-donor-row">
+            <span>Posted by </span>
+            <button type="button" id="detail-donor-btn" class="donor-link-btn"></button>
+            <span id="detail-donor-rating" class="detail-rating-pill"></span>
+          </div>
+
+          <div id="detail-status-notice" class="notice notice-error hidden" role="status"></div>
+
+          <div id="detail-claim-success" class="celebration-banner detail-claim-banner hidden" role="status">
+            <div class="celebration-main">
+              <span class="celebration-tag">Reservation confirmed</span>
+              <h3 id="detail-claim-title" class="celebration-title">Your meal is held!</h3>
+              <p id="detail-claim-desc" class="celebration-desc"></p>
+              <p id="detail-claim-hold" class="muted-note"></p>
+            </div>
+            <div class="celebration-actions">
+              <div class="celebration-code-box">
+                <span class="coupon-stub-label">Pickup code</span>
+                <span id="detail-pickup-code" class="celebration-code">------</span>
+              </div>
+              <button type="button" id="detail-view-res-btn" class="btn btn-primary btn-small">
+                My reservations
+              </button>
+            </div>
+          </div>
+
+          <div class="detail-meta-grid card">
+            <div class="detail-meta-item">
+              <span class="detail-meta-label">Location</span>
+              <strong id="detail-location"></strong>
+            </div>
+            <div class="detail-meta-item">
+              <span class="detail-meta-label">Expiry (IST)</span>
+              <strong id="detail-until"></strong>
+              <span id="detail-countdown" class="muted-note"></span>
+            </div>
+            <div class="detail-meta-item">
+              <span class="detail-meta-label">Diet</span>
+              <strong id="detail-diet-text"></strong>
+            </div>
+            <div class="detail-meta-item">
+              <span class="detail-meta-label">Allergens</span>
+              <strong id="detail-allergens"></strong>
+            </div>
+          </div>
+
+          <div class="portions-meter detail-portions card">
+            <div class="portions-header">
+              <span id="detail-portions-left" class="portions-left-text"></span>
+              <span id="detail-portions-total" class="muted-note portions-total-text"></span>
+            </div>
+            <div class="portions-track" aria-hidden="true">
+              <div id="detail-portions-fill" class="portions-fill"></div>
+            </div>
+          </div>
+
+          <div class="card detail-included-card">
+            <h3 class="section-subheading">What's included</h3>
+            <p id="detail-included-empty" class="muted-note hidden">Contents not listed by donor</p>
+            <ul id="detail-included-list" class="detail-included-list"></ul>
+          </div>
+
+          <div id="detail-reserve-bar" class="detail-reserve-bar card">
+            <div class="detail-qty-group">
+              <label for="detail-qty-input" class="field-label detail-qty-label">Portions</label>
+              <input
+                id="detail-qty-input"
+                type="number"
+                min="1"
+                value="1"
+                class="input-control qty-input"
+                aria-label="Portions to reserve"
+              />
+            </div>
+            <button type="button" id="detail-reserve-btn" class="btn btn-primary detail-reserve-btn">
+              Reserve food
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <div id="donor-profile-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-donor-name">
     <div class="modal-card">

@@ -1,5 +1,13 @@
 from datetime import timedelta
-from app.db import encode_allergens, get_connection, init_db, to_utc_str, transaction, utc_now
+from app.db import (
+    encode_allergens,
+    encode_included_items,
+    get_connection,
+    init_db,
+    to_utc_str,
+    transaction,
+    utc_now,
+)
 
 
 def seed_database(db_path: str | None = None) -> None:
@@ -39,15 +47,17 @@ def seed_database(db_path: str | None = None) -> None:
                     "Grand Lotus Banquet Hall, Kandivali West",
                     ["cashews"],
                     now + timedelta(hours=2),
+                    None,
                 ),
                 (
                     donor_ids[0],
-                    "Paneer Butter Masala & Naan",
+                    "Home-Style Veg Thali",
                     8,
                     "veg",
                     "Spice Garden Restaurant, Bandra West",
                     ["dairy", "gluten"],
                     now + timedelta(hours=3),
+                    ["3 roti", "paneer sabzi", "dal", "rice", "pickle", "onion", "gulab jamun"],
                 ),
                 (
                     donor_ids[1],
@@ -57,6 +67,7 @@ def seed_database(db_path: str | None = None) -> None:
                     "Infinity IT Park Canteen, Malad West",
                     ["soy"],
                     now + timedelta(hours=1, minutes=30),
+                    ["grilled chicken", "steamed rice", "sauteed veggies"],
                 ),
                 (
                     donor_ids[1],
@@ -66,6 +77,7 @@ def seed_database(db_path: str | None = None) -> None:
                     "Sunrise Bakery, Borivali West",
                     [],
                     now + timedelta(hours=4),
+                    None,
                 ),
                 (
                     donor_ids[0],
@@ -75,14 +87,17 @@ def seed_database(db_path: str | None = None) -> None:
                     "Lokhandwala Community Hall, Andheri West",
                     None,
                     now + timedelta(minutes=45),
+                    None,
                 ),
             ]
 
-            for donor_id, food, total, diet, location, allergens, exp in listings:
+            for donor_id, food, total, diet, location, allergens, exp, included_items in listings:
                 conn.execute(
                     """
-                    INSERT INTO listings (donor_id, food, total, remaining, diet, location, allergens, expires_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO listings (
+                        donor_id, food, total, remaining, diet, location, allergens, expires_at, included_items
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         donor_id,
@@ -93,6 +108,7 @@ def seed_database(db_path: str | None = None) -> None:
                         location,
                         encode_allergens(allergens),
                         to_utc_str(exp),
+                        encode_included_items(included_items),
                     ),
                 )
         print("Seeded 2 donors, 2 claimers, and 5 listings.")

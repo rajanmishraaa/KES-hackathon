@@ -89,7 +89,8 @@ def init_db(db_path: str | None = None) -> None:
                 location TEXT NOT NULL,
                 allergens TEXT DEFAULT NULL,
                 expires_at TEXT NOT NULL,
-                photo_path TEXT DEFAULT NULL
+                photo_path TEXT DEFAULT NULL,
+                included_items TEXT DEFAULT NULL
             );
 
             CREATE TABLE IF NOT EXISTS claims (
@@ -117,6 +118,7 @@ def init_db(db_path: str | None = None) -> None:
         )
         _migrate_claims_status_check(conn)
         _migrate_listings_photo_path(conn)
+        _migrate_listings_included_items(conn)
     finally:
         conn.close()
 
@@ -126,6 +128,13 @@ def _migrate_listings_photo_path(conn: sqlite3.Connection) -> None:
     cols = {row["name"] for row in conn.execute("PRAGMA table_info(listings)").fetchall()}
     if "photo_path" not in cols:
         conn.execute("ALTER TABLE listings ADD COLUMN photo_path TEXT DEFAULT NULL;")
+
+
+def _migrate_listings_included_items(conn: sqlite3.Connection) -> None:
+    """Safely add included_items column to existing listings tables without losing data."""
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(listings)").fetchall()}
+    if "included_items" not in cols:
+        conn.execute("ALTER TABLE listings ADD COLUMN included_items TEXT DEFAULT NULL;")
 
 
 def _migrate_claims_status_check(conn: sqlite3.Connection) -> None:
@@ -232,4 +241,43 @@ def encode_allergens(allergens: list[str] | None) -> str | None:
     if allergens is None:
         return None
     cleaned = sorted({a.strip().lower() for a in allergens if a.strip()})
+    return json.dumps(cleaned)
+
+
+def normalize_included_items(items: list[str] | None) -> list[str]:
+    """Normalize package item strings while preserving donor-specified order."""
+    if not items:
+        return []
+    seen: set[str] = set()
+    cleaned: list[str] = []
+    for raw in items:
+        val = " ".join(str(raw).strip().split())
+        if not val:
+            continue
+        low = val.lower()
+        if low in seen:
+            continue
+        seen.add(low)
+        cleaned.append(val)
+    return cleaned
+
+
+def decode_included_items(raw: str | None) -> list[str]:
+    """Return list of included package items, or [] if none listed."""
+    if raw is None or raw == "":
+        return []
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, list):
+            return normalize_included_items([str(x) for x in parsed])
+    except json.JSONDecodeError:
+        pass
+    return normalize_included_items(raw.split(","))
+
+
+def encode_included_items(items: list[str] | None) -> str | None:
+    """Return NULL when no items were specified, else JSON array string."""
+    cleaned = normalize_included_items(items)
+    if not cleaned:
+        return None
     return json.dumps(cleaned)

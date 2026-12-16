@@ -11,7 +11,9 @@ from fastapi.staticfiles import StaticFiles
 from app.chat import answer_chat
 from app.db import (
     decode_allergens,
+    decode_included_items,
     encode_allergens,
+    encode_included_items,
     expire_holds,
     get_connection,
     get_hold_seconds,
@@ -61,13 +63,36 @@ if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
-def _row_to_listing_out(row) -> ListingOut:
+_LISTING_SELECT = """
+    SELECT
+        l.*,
+        u.name AS donor_name,
+        COALESCE(fr.rating_count, 0) AS donor_rating_count,
+        fr.avg_rating AS donor_average_rating
+    FROM listings l
+    JOIN users u ON u.id = l.donor_id
+    LEFT JOIN (
+        SELECT donor_id, COUNT(*) AS rating_count, AVG(rating) AS avg_rating
+        FROM feedback
+        GROUP BY donor_id
+    ) fr ON fr.donor_id = l.donor_id
+"""
+
+
+def _row_to_listing_out(row, now_str: str | None = None) -> ListingOut:
     decoded = decode_allergens(row["allergens"])
     keys = row.keys()
+    rating_count = int(row["donor_rating_count"]) if "donor_rating_count" in keys and row["donor_rating_count"] is not None else 0
+    raw_avg = row["donor_average_rating"] if "donor_average_rating" in keys else None
+    avg_rating = round(float(raw_avg), 1) if rating_count > 0 and raw_avg is not None else None
+    included = decode_included_items(row["included_items"]) if "included_items" in keys else []
+    compare_now = now_str or to_utc_str(utc_now())
     return ListingOut(
         id=row["id"],
         donor_id=row["donor_id"],
         donor_name=row["donor_name"] if "donor_name" in keys else "",
+        donor_average_rating=avg_rating,
+        donor_rating_count=rating_count,
         food=row["food"],
         total=row["total"],
         remaining=row["remaining"],
@@ -77,6 +102,8 @@ def _row_to_listing_out(row) -> ListingOut:
         allergens_unknown=(decoded is None),
         expires_at=to_ist_str(row["expires_at"]),
         photo_path=row["photo_path"] if "photo_path" in keys else None,
+        included_items=included,
+        is_expired=(row["expires_at"] <= compare_now),
     )
 
 
@@ -193,11 +220,14 @@ def create_listing(payload: ListingCreate) -> ListingOut:
 
         allergens_to_store = None if (payload.allergens_unknown or payload.allergens is None) else payload.allergens
         allergens_json = encode_allergens(allergens_to_store)
+        included_json = encode_included_items(payload.included_items)
         with transaction(conn):
             cur = conn.execute(
                 """
-                INSERT INTO listings (donor_id, food, total, remaining, diet, location, allergens, expires_at, photo_path)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO listings (
+                    donor_id, food, total, remaining, diet, location, allergens, expires_at, photo_path, included_items
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     payload.donor_id,
@@ -209,17 +239,13 @@ def create_listing(payload: ListingCreate) -> ListingOut:
                     allergens_json,
                     expires_utc_str,
                     payload.photo_path,
+                    included_json,
                 ),
             )
             listing_id = cur.lastrowid
 
         row = conn.execute(
-            """
-            SELECT l.*, u.name AS donor_name
-            FROM listings l
-            JOIN users u ON u.id = l.donor_id
-            WHERE l.id = ?
-            """,
+            f"{_LISTING_SELECT} WHERE l.id = ?",
             (listing_id,),
         ).fetchone()
         return _row_to_listing_out(row)
@@ -270,10 +296,8 @@ def get_listings(
         with transaction(conn):
             expire_holds(conn, now)
 
-        query = """
-            SELECT l.*, u.name AS donor_name
-            FROM listings l
-            JOIN users u ON u.id = l.donor_id
+        query = f"""
+            {_LISTING_SELECT}
             WHERE l.remaining > 0 AND l.expires_at > ?
         """
         params: list[object] = [now_str]
@@ -297,8 +321,25 @@ def get_listings(
                     continue
                 if set(decoded) & excluded:
                     continue
-            results.append(_row_to_listing_out(row))
+            results.append(_row_to_listing_out(row, now_str))
         return results
+    finally:
+        conn.close()
+
+
+@app.get("/listings/{listing_id}", response_model=ListingOut)
+def get_listing_detail(listing_id: int) -> ListingOut:
+    now = utc_now()
+    now_str = to_utc_str(now)
+    conn = get_connection()
+    try:
+        with transaction(conn):
+            expire_holds(conn, now)
+
+        row = conn.execute(f"{_LISTING_SELECT} WHERE l.id = ?", (listing_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Listing not found")
+        return _row_to_listing_out(row, now_str)
     finally:
         conn.close()
 
@@ -779,6 +820,7 @@ def get_donor_dashboard(donor_id: int) -> DonorDashboardOut:
                     expires_at=to_ist_str(row["expires_at"]),
                     status=item_status,
                     photo_path=row["photo_path"] if "photo_path" in row.keys() else None,
+                    included_items=decode_included_items(row["included_items"]) if "included_items" in row.keys() else [],
                 )
             )
 

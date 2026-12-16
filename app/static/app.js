@@ -14,6 +14,11 @@ const state = {
   confirmingCancelIds: new Set(),
   feedbackDrafts: new Map(),
   activeProfileDonorId: null,
+  postIncludedItems: [],
+  detailListingId: null,
+  detailListingData: null,
+  detailSavedScrollY: 0,
+  detailHistoryPushed: false,
   previewObjectUrl: null,
 };
 
@@ -104,6 +109,13 @@ const els = {
   postExpires: document.getElementById("post-expires"),
   postAllergens: document.getElementById("post-allergens"),
   postAllergensUnknown: document.getElementById("post-allergens-unknown"),
+  postItemInput: document.getElementById("post-item-input"),
+  postItemAddBtn: document.getElementById("post-item-add-btn"),
+  thaliSuggestionsWrap: document.getElementById("thali-suggestions-wrap"),
+  thaliSuggestionsChips: document.getElementById("thali-suggestions-chips"),
+  postItemsList: document.getElementById("post-items-list"),
+  dairyAllergenPrompt: document.getElementById("dairy-allergen-prompt"),
+  dairyAllergenAddBtn: document.getElementById("dairy-allergen-add-btn"),
   postPhoto: document.getElementById("post-photo"),
   postPhotoPreviewWrap: document.getElementById("post-photo-preview-wrap"),
   postPhotoPreview: document.getElementById("post-photo-preview"),
@@ -116,6 +128,37 @@ const els = {
   verifyFeedback: document.getElementById("verify-feedback"),
   donorClaimsEmpty: document.getElementById("donor-claims-empty"),
   donorClaimsList: document.getElementById("donor-claims-list"),
+  foodDetailOverlay: document.getElementById("food-detail-overlay"),
+  detailCloseBtn: document.getElementById("detail-close-btn"),
+  detailPhoto: document.getElementById("detail-photo"),
+  detailDietBadge: document.getElementById("detail-diet-badge"),
+  detailExpiryBadge: document.getElementById("detail-expiry-badge"),
+  detailIllustrativeNote: document.getElementById("detail-illustrative-note"),
+  detailDirectionsLink: document.getElementById("detail-directions-link"),
+  detailShareLink: document.getElementById("detail-share-link"),
+  detailFoodTitle: document.getElementById("detail-food-title"),
+  detailDonorBtn: document.getElementById("detail-donor-btn"),
+  detailDonorRating: document.getElementById("detail-donor-rating"),
+  detailStatusNotice: document.getElementById("detail-status-notice"),
+  detailClaimSuccess: document.getElementById("detail-claim-success"),
+  detailClaimTitle: document.getElementById("detail-claim-title"),
+  detailClaimDesc: document.getElementById("detail-claim-desc"),
+  detailClaimHold: document.getElementById("detail-claim-hold"),
+  detailPickupCode: document.getElementById("detail-pickup-code"),
+  detailViewResBtn: document.getElementById("detail-view-res-btn"),
+  detailLocation: document.getElementById("detail-location"),
+  detailUntil: document.getElementById("detail-until"),
+  detailCountdown: document.getElementById("detail-countdown"),
+  detailDietText: document.getElementById("detail-diet-text"),
+  detailAllergens: document.getElementById("detail-allergens"),
+  detailPortionsLeft: document.getElementById("detail-portions-left"),
+  detailPortionsTotal: document.getElementById("detail-portions-total"),
+  detailPortionsFill: document.getElementById("detail-portions-fill"),
+  detailIncludedEmpty: document.getElementById("detail-included-empty"),
+  detailIncludedList: document.getElementById("detail-included-list"),
+  detailReserveBar: document.getElementById("detail-reserve-bar"),
+  detailQtyInput: document.getElementById("detail-qty-input"),
+  detailReserveBtn: document.getElementById("detail-reserve-btn"),
   donorProfileModal: document.getElementById("donor-profile-modal"),
   donorProfileClose: document.getElementById("donor-profile-close"),
   modalDonorName: document.getElementById("modal-donor-name"),
@@ -547,9 +590,222 @@ async function refreshFeed() {
     state.listings = listings;
     els.feedLoading.classList.add("hidden");
     renderClaimerFeedSections();
+    await refreshOpenDetailListing();
   } catch (err) {
     els.feedLoading.classList.add("hidden");
     showNotice(els.findFeedback, err.message, "error");
+  }
+}
+
+function getAllergenListText(item) {
+  if (item.allergens_unknown) return "Allergens: unknown";
+  if (item.allergens && item.allergens.length > 0) {
+    return `Allergens: ${item.allergens.join(", ")}`;
+  }
+  return "Allergens: none";
+}
+
+function syncFoodDetailOverlay(item, options = {}) {
+  const { preserveQty = false, resetClaimBanner = false } = options;
+  if (!item || !els.foodDetailOverlay) return;
+  state.detailListingData = item;
+
+  if (item.photo_path) {
+    els.detailPhoto.src = item.photo_path;
+    els.detailPhoto.alt = `${item.food} posted by ${item.donor_name || "donor"}`;
+    if (els.detailIllustrativeNote) els.detailIllustrativeNote.classList.add("hidden");
+  } else {
+    const photo = matchFoodPhoto(item.food, item.diet);
+    els.detailPhoto.src = photo.src;
+    els.detailPhoto.alt = photo.alt;
+    if (els.detailIllustrativeNote) els.detailIllustrativeNote.classList.remove("hidden");
+  }
+
+  els.detailDietBadge.textContent = item.diet;
+  els.detailFoodTitle.textContent = item.food;
+  els.detailDonorBtn.textContent = item.donor_name || "Donor";
+  els.detailDonorBtn.dataset.donorId = String(item.donor_id || "");
+
+  if (item.donor_rating_count > 0 && item.donor_average_rating != null) {
+    els.detailDonorRating.textContent = `${Number(item.donor_average_rating).toFixed(1)} / 5 (${item.donor_rating_count})`;
+  } else {
+    els.detailDonorRating.textContent = "No ratings yet";
+  }
+
+  const cd = formatCountdown(item.expires_at);
+  els.detailExpiryBadge.setAttribute("data-expires-at", item.expires_at);
+  els.detailExpiryBadge.textContent = cd.text;
+  els.detailExpiryBadge.className = `expiry-badge${cd.urgent ? " badge-urgent" : ""}${cd.pulse ? " urgent-pulse" : ""}`;
+
+  els.detailLocation.textContent = item.location;
+  els.detailUntil.textContent = `Good until ${formatIstShort(item.expires_at)}`;
+  els.detailCountdown.setAttribute("data-expires-at", item.expires_at);
+  els.detailCountdown.textContent = cd.text;
+  els.detailCountdown.className = cd.urgent ? "urgent-text" : "muted-note";
+
+  els.detailDietText.textContent = item.diet;
+  els.detailAllergens.textContent = item.allergens_unknown
+    ? "Unknown"
+    : item.allergens && item.allergens.length > 0
+    ? item.allergens.join(", ")
+    : "None";
+
+  els.detailDirectionsLink.href = buildMapsDirectionsUrl(item.location);
+  els.detailShareLink.href = buildWhatsAppShareUrl(item);
+
+  els.detailPortionsLeft.textContent = `${item.remaining} left`;
+  els.detailPortionsTotal.textContent = `of ${item.total} portions`;
+  const pct = item.remaining > 0 ? Math.max(4, Math.min(100, Math.round((item.remaining / item.total) * 100))) : 0;
+  els.detailPortionsFill.style.width = `${pct}%`;
+
+  const items = Array.isArray(item.included_items) ? item.included_items : [];
+  els.detailIncludedList.innerHTML = "";
+  if (items.length === 0) {
+    els.detailIncludedEmpty.classList.remove("hidden");
+  } else {
+    els.detailIncludedEmpty.classList.add("hidden");
+    for (const entry of items) {
+      const li = document.createElement("li");
+      li.textContent = entry;
+      els.detailIncludedList.appendChild(li);
+    }
+  }
+
+  if (resetClaimBanner && els.detailClaimSuccess) {
+    els.detailClaimSuccess.classList.add("hidden");
+  }
+
+  const isExpired = Boolean(item.is_expired) || new Date(item.expires_at).getTime() <= Date.now();
+  const isSoldOut = Number(item.remaining) <= 0;
+
+  if (isExpired) {
+    showNotice(els.detailStatusNotice, "This food listing has expired and is no longer available to reserve.", "error");
+    els.detailReserveBtn.disabled = true;
+    els.detailQtyInput.disabled = true;
+  } else if (isSoldOut) {
+    showNotice(els.detailStatusNotice, "This food listing has sold out.", "error");
+    els.detailReserveBtn.disabled = true;
+    els.detailQtyInput.disabled = true;
+  } else {
+    clearNotice(els.detailStatusNotice);
+    els.detailReserveBtn.disabled = false;
+    els.detailQtyInput.disabled = false;
+    els.detailQtyInput.max = String(item.remaining);
+    if (!preserveQty) {
+      els.detailQtyInput.value = "1";
+    }
+  }
+}
+
+async function refreshOpenDetailListing() {
+  if (state.detailListingId === null) return;
+  const inFeed = state.listings.find((item) => item.id === state.detailListingId);
+  if (inFeed) {
+    syncFoodDetailOverlay(inFeed, { preserveQty: true, resetClaimBanner: false });
+    return;
+  }
+  try {
+    const latest = await apiFetch(`/listings/${state.detailListingId}`);
+    syncFoodDetailOverlay(latest, { preserveQty: true, resetClaimBanner: false });
+  } catch (err) {
+    if (els.detailStatusNotice && els.detailReserveBtn && els.detailQtyInput) {
+      showNotice(els.detailStatusNotice, err.message || "This listing is no longer available.", "error");
+      els.detailReserveBtn.disabled = true;
+      els.detailQtyInput.disabled = true;
+    }
+  }
+}
+
+function openFoodDetail(listingId) {
+  const item = state.listings.find((x) => x.id === listingId);
+  if (!item || !els.foodDetailOverlay) return;
+
+  if (state.detailListingId === null) {
+    state.detailSavedScrollY = window.scrollY || window.pageYOffset || 0;
+    if (window.history && typeof window.history.pushState === "function") {
+      try {
+        window.history.pushState({ secondserveDetail: listingId }, "");
+        state.detailHistoryPushed = true;
+      } catch (_) {
+        state.detailHistoryPushed = false;
+      }
+    }
+  }
+
+  state.detailListingId = listingId;
+  syncFoodDetailOverlay(item, { preserveQty: false, resetClaimBanner: true });
+  els.foodDetailOverlay.classList.remove("hidden");
+  document.body.classList.add("detail-open");
+  const scrollBody = els.foodDetailOverlay.querySelector(".detail-scroll-body");
+  if (scrollBody) scrollBody.scrollTop = 0;
+  if (els.detailCloseBtn) els.detailCloseBtn.focus();
+}
+
+function _hideFoodDetailDom() {
+  const restoreY = state.detailSavedScrollY || 0;
+  state.detailListingId = null;
+  state.detailListingData = null;
+  if (els.foodDetailOverlay) els.foodDetailOverlay.classList.add("hidden");
+  document.body.classList.remove("detail-open");
+  if (typeof window.scrollTo === "function") {
+    window.scrollTo(0, restoreY);
+    requestAnimationFrame(() => window.scrollTo(0, restoreY));
+  }
+}
+
+function closeFoodDetail() {
+  if (state.detailListingId === null) return;
+  _hideFoodDetailDom();
+  if (state.detailHistoryPushed && window.history && typeof window.history.back === "function") {
+    state.detailHistoryPushed = false;
+    try {
+      window.history.back();
+    } catch (_) {}
+  }
+}
+
+async function handleDetailReserve() {
+  if (state.detailListingId === null) return;
+  const user = currentUser();
+  if (!user || user.role !== "claimer") {
+    showNotice(els.detailStatusNotice, "Select a claimer user first.", "error");
+    return;
+  }
+  const qty = Number(els.detailQtyInput.value);
+  if (!Number.isInteger(qty) || qty < 1) {
+    showNotice(els.detailStatusNotice, "Quantity must be at least 1.", "error");
+    return;
+  }
+
+  els.detailReserveBtn.disabled = true;
+  clearNotice(els.detailStatusNotice);
+  try {
+    const claim = await apiFetch("/claims", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ listing_id: state.detailListingId, claimer_id: user.id, qty }),
+    });
+
+    els.detailClaimTitle.textContent = `${claim.qty} portions of ${claim.food} reserved!`;
+    els.detailClaimDesc.textContent = `Pick up at ${claim.location} before ${formatIstShort(claim.hold_until)}.`;
+    const hc = formatHoldCountdown(claim.hold_until);
+    els.detailClaimHold.setAttribute("data-hold-until", claim.hold_until);
+    els.detailClaimHold.textContent = hc.text;
+    els.detailPickupCode.textContent = claim.pickup_code;
+    els.detailClaimSuccess.classList.remove("hidden");
+    launchCelebrationConfetti();
+
+    await refreshFeed();
+  } catch (err) {
+    showNotice(els.detailStatusNotice, err.message, "error");
+    await refreshFeed();
+  } finally {
+    const latest = state.detailListingData;
+    const expired = latest && (Boolean(latest.is_expired) || new Date(latest.expires_at).getTime() <= Date.now());
+    const soldOut = latest && Number(latest.remaining) <= 0;
+    if (!expired && !soldOut) {
+      els.detailReserveBtn.disabled = false;
+    }
   }
 }
 
@@ -567,9 +823,23 @@ async function refreshReservations() {
 
 function buildFoodCard(item, animateIndex, keyPrefix) {
   const card = document.createElement("article");
-  card.className = "food-card";
+  card.className = "food-card food-card-clickable";
   card.dataset.listingKey = `${keyPrefix}-${item.id}`;
   card.dataset.listingId = String(item.id);
+  card.tabIndex = 0;
+
+  card.addEventListener("click", (e) => {
+    if (e.target && e.target.closest && e.target.closest("button, a, input, label, select, textarea")) {
+      return;
+    }
+    openFoodDetail(item.id);
+  });
+  card.addEventListener("keydown", (e) => {
+    if (e.target === card && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      openFoodDetail(item.id);
+    }
+  });
 
   if (!state.initialFeedRendered && animateIndex >= 0) {
     card.classList.add("card-enter");
@@ -639,6 +909,9 @@ function buildFoodCard(item, animateIndex, keyPrefix) {
   });
   submeta.append(allergenSpan, donorSep, donorBtn);
 
+  const includedHint = document.createElement("div");
+  includedHint.className = "listing-included-hint";
+
   const meter = document.createElement("div");
   meter.className = "portions-meter";
   meter.innerHTML = `
@@ -686,7 +959,7 @@ function buildFoodCard(item, animateIndex, keyPrefix) {
   btn.addEventListener("click", () => handleReserve(item.id, Number(qtyInput.value), btn));
 
   bar.append(qtyInput, btn);
-  body.append(titleEl, meta, submeta, meter, linksRow, bar);
+  body.append(titleEl, meta, submeta, includedHint, meter, linksRow, bar);
   card.appendChild(body);
 
   updateFoodCard(card, item);
@@ -737,13 +1010,10 @@ function updateFoodCard(card, item) {
   const untilText = `Good until ${formatIstShort(item.expires_at)}`;
   if (untilEl.textContent !== untilText) untilEl.textContent = untilText;
 
-  const allergenText = item.allergens_unknown
-    ? "Allergens: unknown"
-    : item.allergens && item.allergens.length > 0
-    ? `Allergens: ${item.allergens.join(", ")}`
-    : "Allergens: none";
+  const allergenText = getAllergenListText(item);
   const allergenSpan = card.querySelector(".listing-allergen-text");
   const donorBtn = card.querySelector(".donor-link-btn");
+  const includedHint = card.querySelector(".listing-included-hint");
   if (allergenSpan && allergenSpan.textContent !== allergenText) {
     allergenSpan.textContent = allergenText;
   }
@@ -751,6 +1021,16 @@ function updateFoodCard(card, item) {
     const dName = item.donor_name || "Donor";
     if (donorBtn.textContent !== dName) donorBtn.textContent = dName;
     donorBtn.dataset.donorId = String(item.donor_id || "");
+  }
+  if (includedHint) {
+    const inc = Array.isArray(item.included_items) ? item.included_items : [];
+    const hintText =
+      inc.length === 0
+        ? "Contents not listed by donor"
+        : inc.length <= 3
+        ? `Includes: ${inc.join(", ")}`
+        : `Includes: ${inc.slice(0, 3).join(", ")} (+${inc.length - 3} more)`;
+    if (includedHint.textContent !== hintText) includedHint.textContent = hintText;
   }
 
   const leftStr = `${item.remaining} left`;
@@ -1561,6 +1841,7 @@ els.userSelect.addEventListener("change", () => {
   state.feedbackDrafts.clear();
   state.initialFeedRendered = false;
   closeDonorProfile();
+  closeFoodDetail();
   els.reserveCelebration.classList.add("hidden");
   clearNotice(els.findFeedback);
   clearNotice(els.reservationsFeedback);
@@ -1587,15 +1868,181 @@ if (els.donorProfileModal) {
   });
 }
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && state.activeProfileDonorId !== null) {
-    closeDonorProfile();
+  if (e.key === "Escape") {
+    if (state.activeProfileDonorId !== null) {
+      closeDonorProfile();
+    } else if (state.detailListingId !== null) {
+      closeFoodDetail();
+    }
   }
 });
+
+if (els.detailCloseBtn) {
+  els.detailCloseBtn.addEventListener("click", closeFoodDetail);
+}
+if (els.detailReserveBtn) {
+  els.detailReserveBtn.addEventListener("click", handleDetailReserve);
+}
+if (els.detailDonorBtn) {
+  els.detailDonorBtn.addEventListener("click", () => {
+    const did = Number(els.detailDonorBtn.dataset.donorId);
+    if (did) openDonorProfile(did);
+  });
+}
+if (els.detailViewResBtn) {
+  els.detailViewResBtn.addEventListener("click", () => {
+    closeFoodDetail();
+    switchTab("reservations");
+  });
+}
+window.addEventListener("popstate", () => {
+  if (state.detailListingId !== null) {
+    state.detailHistoryPushed = false;
+    _hideFoodDetailDom();
+  }
+});
+
+function hasDairyTriggerInItems(items) {
+  return (items || []).some((entry) => /\b(curd|paneer)\b/i.test(entry));
+}
+
+function hasDairyInAllergenInput() {
+  if (els.postAllergensUnknown && els.postAllergensUnknown.checked) return false;
+  const parts = (els.postAllergens ? els.postAllergens.value : "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  return parts.includes("dairy");
+}
+
+function syncDairyAllergenPrompt() {
+  if (!els.dairyAllergenPrompt) return;
+  const needsPrompt = hasDairyTriggerInItems(state.postIncludedItems) && !hasDairyInAllergenInput();
+  els.dairyAllergenPrompt.classList.toggle("hidden", !needsPrompt);
+}
+
+function syncThaliSuggestionsVisibility() {
+  if (!els.thaliSuggestionsWrap || !els.postFood) return;
+  const isThali = els.postFood.value.toLowerCase().includes("thali");
+  els.thaliSuggestionsWrap.classList.toggle("hidden", !isThali);
+
+  const selectedSet = new Set(state.postIncludedItems.map((x) => x.toLowerCase()));
+  if (els.thaliSuggestionsChips) {
+    els.thaliSuggestionsChips.querySelectorAll(".suggest-chip").forEach((chip) => {
+      const val = (chip.dataset.item || "").toLowerCase();
+      const active = selectedSet.has(val);
+      chip.classList.toggle("is-selected", active);
+      chip.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  }
+}
+
+function renderPostIncludedItems() {
+  if (!els.postItemsList) return;
+  els.postItemsList.innerHTML = "";
+  state.postIncludedItems.forEach((item, idx) => {
+    const tag = document.createElement("span");
+    tag.className = "included-tag";
+    const text = document.createElement("span");
+    text.textContent = item;
+    const rem = document.createElement("button");
+    rem.type = "button";
+    rem.className = "included-tag-remove";
+    rem.setAttribute("aria-label", `Remove ${item}`);
+    rem.textContent = "\u00d7";
+    rem.addEventListener("click", () => {
+      state.postIncludedItems.splice(idx, 1);
+      renderPostIncludedItems();
+    });
+    tag.append(text, rem);
+    els.postItemsList.appendChild(tag);
+  });
+  syncThaliSuggestionsVisibility();
+  syncDairyAllergenPrompt();
+}
+
+function addPostIncludedItemsFromInput(raw) {
+  const pieces = String(raw || "")
+    .split(",")
+    .map((s) => s.trim().replace(/\s+/g, " "))
+    .filter(Boolean);
+  if (pieces.length === 0) return;
+
+  const existing = new Set(state.postIncludedItems.map((x) => x.toLowerCase()));
+  for (const piece of pieces) {
+    const low = piece.toLowerCase();
+    if (!existing.has(low)) {
+      existing.add(low);
+      state.postIncludedItems.push(piece);
+    }
+  }
+  renderPostIncludedItems();
+}
+
+function toggleThaliSuggestion(itemName) {
+  const low = String(itemName || "").trim().toLowerCase();
+  if (!low) return;
+  const idx = state.postIncludedItems.findIndex((x) => x.toLowerCase() === low);
+  if (idx >= 0) {
+    state.postIncludedItems.splice(idx, 1);
+  } else {
+    state.postIncludedItems.push(itemName);
+  }
+  renderPostIncludedItems();
+}
+
+if (els.postFood) {
+  els.postFood.addEventListener("input", syncThaliSuggestionsVisibility);
+}
+if (els.postAllergens) {
+  els.postAllergens.addEventListener("input", syncDairyAllergenPrompt);
+}
+if (els.postItemAddBtn) {
+  els.postItemAddBtn.addEventListener("click", () => {
+    addPostIncludedItemsFromInput(els.postItemInput.value);
+    els.postItemInput.value = "";
+    els.postItemInput.focus();
+  });
+}
+if (els.postItemInput) {
+  els.postItemInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      addPostIncludedItemsFromInput(els.postItemInput.value);
+      els.postItemInput.value = "";
+    }
+  });
+}
+if (els.thaliSuggestionsChips) {
+  els.thaliSuggestionsChips.querySelectorAll(".suggest-chip").forEach((chip) => {
+    chip.addEventListener("click", () => toggleThaliSuggestion(chip.dataset.item));
+  });
+}
+if (els.dairyAllergenAddBtn) {
+  els.dairyAllergenAddBtn.addEventListener("click", () => {
+    if (els.postAllergensUnknown) {
+      els.postAllergensUnknown.checked = false;
+    }
+    if (els.postAllergens) {
+      els.postAllergens.disabled = false;
+      const parts = els.postAllergens.value
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (!parts.some((p) => p.toLowerCase() === "dairy")) {
+        parts.push("dairy");
+      }
+      els.postAllergens.value = parts.join(", ");
+    }
+    syncDairyAllergenPrompt();
+  });
+}
 
 els.postAllergensUnknown.addEventListener("change", () => {
   const unknown = els.postAllergensUnknown.checked;
   els.postAllergens.disabled = unknown;
   if (unknown) els.postAllergens.value = "";
+  syncDairyAllergenPrompt();
 });
 
 els.parseForm.addEventListener("submit", async (e) => {
@@ -1636,6 +2083,9 @@ els.parseForm.addEventListener("submit", async (e) => {
       els.postAllergens.disabled = false;
       els.postAllergens.value = (parsed.allergens || []).join(", ");
     }
+
+    state.postIncludedItems = Array.isArray(parsed.included_items) ? [...parsed.included_items] : [];
+    renderPostIncludedItems();
 
     if (parsed.warning) {
       showNotice(els.parseFeedback, parsed.warning, "info");
@@ -1727,6 +2177,7 @@ els.listingForm.addEventListener("submit", async (e) => {
         allergens_unknown: unknownAllergens,
         expires_at: `${expiresVal}:00+05:30`,
         photo_path: photoPath,
+        included_items: [...state.postIncludedItems],
       }),
     });
 
@@ -1738,6 +2189,8 @@ els.listingForm.addEventListener("submit", async (e) => {
     els.listingForm.reset();
     els.donorMessage.value = "";
     els.postAllergens.disabled = false;
+    state.postIncludedItems = [];
+    renderPostIncludedItems();
     clearSelectedPhoto();
     setDefaultExpiryInput();
     clearNotice(els.parseFeedback);
