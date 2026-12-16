@@ -48,6 +48,7 @@ class ListingParseOut(BaseModel):
     allergens_unknown: bool = True
     source: str
     warning: str | None = None
+    api_error: str | None = None
 
 
 class ClaimCreate(BaseModel):
@@ -102,3 +103,4 @@ class ChatResponse(BaseModel):
     reply: str
     model: str
     source: str
+    api_error: str | None = None

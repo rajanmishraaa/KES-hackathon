@@ -548,6 +548,8 @@ els.parseForm.addEventListener("submit", async (e) => {
     if (parsed.location) els.postLocation.value = parsed.location;
     if (parsed.expires_at) {
       els.postExpires.value = toIstInputValue(new Date(parsed.expires_at));
+    } else {
+      els.postExpires.value = "";
     }
 
     if (parsed.allergens_unknown) {

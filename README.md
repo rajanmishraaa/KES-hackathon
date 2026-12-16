@@ -36,7 +36,7 @@ requirements.txt
    GEMINI_API_KEY=
    GEMINI_MODEL=gemini-3.8-flash
    GROQ_API_KEY=your_groq_key_here
-   GROQ_MODEL=llama-3.3-70b-versatile
+   GROQ_MODEL=openai/gpt-oss-120b
    GROQ_CHAT_MODEL=openai/gpt-oss-120b
    HOLD_SECONDS=900
    ```

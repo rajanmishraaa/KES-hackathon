@@ -7,8 +7,9 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.db import get_connection, init_db, to_utc_str, transaction
+from app.db import IST, get_connection, init_db, to_utc_str, transaction
 from app.main import app
+from app.parser import parse_donor_message, regex_parse_message
 from seed import seed_database
 
 
@@ -380,6 +381,47 @@ def test_ai_parser_fallback_and_gemini_path(client, monkeypatch):
     assert r_groq.json()["source"] == "groq"
     assert r_groq.json()["food"] == "Paneer Wraps"
     assert r_groq.json()["total"] == 25
+
+
+def test_past_expiry_asks_donor_to_fix_instead_of_guessing(monkeypatch):
+    # At 17:00 IST, "good till 4 pm" has already passed today
+    five_pm_ist = datetime(2026, 12, 16, 17, 0, tzinfo=IST)
+
+    # 1. Regex fallback must not roll "4 pm" to tomorrow
+    reg = regex_parse_message("40 veg thalis at Hall B, good till 4 pm", now_ist=five_pm_ist)
+    assert reg.expires_at is None
+    assert reg.warning is not None
+    assert "passed" in reg.warning.lower()
+
+    # 2. Even if an LLM guesses tomorrow for "4 pm", validator rejects the guess
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setenv("GROQ_API_KEY", "fake-groq-key")
+
+    class GuessedTomorrowResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": (
+                                '{"food": "Veg Thalis", "total": 40, "diet": "veg", '
+                                '"location": "Hall B", "expires_at": "2026-12-17T16:00:00+05:30", '
+                                '"allergens": ["dairy"]}'
+                            )
+                        }
+                    }
+                ]
+            }
+
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: GuessedTomorrowResp())
+    parsed = parse_donor_message("40 veg thalis at Hall B, good till 4 pm", now_ist=five_pm_ist)
+    assert parsed.source == "groq"
+    assert parsed.expires_at is None
+    assert parsed.warning is not None
+    assert "fix" in parsed.warning.lower() or "passed" in parsed.warning.lower()
 
 
 def test_chat_endpoint_groq_gpt_120b_and_fallback(client, monkeypatch):

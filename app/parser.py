@@ -10,7 +10,7 @@ from app.db import IST
 from app.schemas import ListingParseOut
 
 DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
-DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
 AI_TIMEOUT_SECONDS = 8.0
 
 _ALLERGEN_HINTS: dict[str, tuple[str, ...]] = {
@@ -22,6 +22,20 @@ _ALLERGEN_HINTS: dict[str, tuple[str, ...]] = {
     "eggs": ("egg", "omelette", "omelet"),
     "sesame": ("sesame", "til"),
 }
+
+
+def format_api_error(exc: Exception) -> str:
+    """Return a concise, key-safe error string for diagnostics."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        try:
+            body = exc.response.json()
+            err_msg = body.get("error", {}).get("message") or exc.response.text
+        except Exception:
+            err_msg = exc.response.text
+        return f"HTTP {status}: {str(err_msg)[:240]}"
+    msg = re.sub(r"([?&]key=)[^&\s]+", r"\1REDACTED", str(exc))
+    return f"{type(exc).__name__}: {msg[:240]}"
 
 
 def _normalize_diet(value: str | None) -> str | None:
@@ -54,7 +68,7 @@ def _normalize_expires_at(value: str | None, now_ist: datetime) -> str | None:
         return None
 
 
-def _extract_time_ist(text: str, now_ist: datetime) -> tuple[str | None, tuple[int, int] | None]:
+def _extract_time_ist(text: str, now_ist: datetime) -> tuple[str | None, tuple[int, int] | None, bool]:
     pattern = re.compile(
         r"(?:(?:good\s+)?(?:till|until|before|by|upto|up\s+to)\s*)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b"
         r"|(?:(?:good\s+)?(?:till|until|before|by|upto|up\s+to)\s+)(\d{1,2}):(\d{2})\b",
@@ -62,14 +76,14 @@ def _extract_time_ist(text: str, now_ist: datetime) -> tuple[str | None, tuple[i
     )
     match = pattern.search(text)
     if not match:
-        return None, None
+        return None, None, False
 
     if match.group(1):
         hour = int(match.group(1))
         minute = int(match.group(2) or 0)
         ampm = match.group(3).lower()
         if hour < 1 or hour > 12 or minute > 59:
-            return None, None
+            return None, None, False
         if ampm == "pm" and hour != 12:
             hour += 12
         elif ampm == "am" and hour == 12:
@@ -78,19 +92,27 @@ def _extract_time_ist(text: str, now_ist: datetime) -> tuple[str | None, tuple[i
         hour = int(match.group(4))
         minute = int(match.group(5))
         if hour > 23 or minute > 59:
-            return None, None
+            return None, None, False
 
+    mentions_tomorrow = bool(re.search(r"\btomorrow\b", text, re.IGNORECASE))
     candidate = now_ist.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    if candidate <= now_ist:
+    if mentions_tomorrow:
         candidate += timedelta(days=1)
-    return candidate.isoformat(timespec="minutes"), match.span()
+    if candidate <= now_ist:
+        # Do not guess tomorrow when the mentioned time has already passed today
+        return None, match.span(), True
+    return candidate.isoformat(timespec="minutes"), match.span(), False
 
 
-def regex_parse_message(text: str, now_ist: datetime | None = None) -> ListingParseOut:
+def regex_parse_message(
+    text: str,
+    now_ist: datetime | None = None,
+    api_error: str | None = None,
+) -> ListingParseOut:
     now_ist = now_ist or datetime.now(IST)
     cleaned = " ".join(text.strip().split())
 
-    expires_at, time_span = _extract_time_ist(cleaned, now_ist)
+    expires_at, time_span, time_passed = _extract_time_ist(cleaned, now_ist)
 
     wo_time = cleaned
     if time_span:
@@ -122,7 +144,12 @@ def regex_parse_message(text: str, now_ist: datetime | None = None) -> ListingPa
         food_str = re.sub(rf"\b{qty_match.group(1)}\b", "", food_str, count=1)
     if diet_match:
         food_str = re.sub(re.escape(diet_match.group(0)), "", food_str, count=1, flags=re.IGNORECASE)
-    food_str = re.sub(r"\b(?:portions?|plates?|servings?|meals?|of|good|left|available)\b", "", food_str, flags=re.IGNORECASE)
+    food_str = re.sub(
+        r"\b(?:portions?|plates?|servings?|meals?|of|good|left|available|tomorrow)\b",
+        "",
+        food_str,
+        flags=re.IGNORECASE,
+    )
     food_str = " ".join(food_str.strip(" ,.-?!").split())
     food: str | None = food_str if (len(food_str) >= 2 and any(ch.isalpha() for ch in food_str)) else None
 
@@ -143,7 +170,15 @@ def regex_parse_message(text: str, now_ist: datetime | None = None) -> ListingPa
             allergens=None,
             allergens_unknown=True,
             warning="Could not extract details automatically. Fill in the form manually.",
+            api_error=api_error,
         )
+
+    if time_passed:
+        warning = (
+            "The mentioned expiry time has already passed today. Please set a future expiry time before posting."
+        )
+    else:
+        warning = "AI parser unavailable; prefilled using basic text rules. Please review before posting."
 
     return ListingParseOut(
         food=food,
@@ -154,7 +189,8 @@ def regex_parse_message(text: str, now_ist: datetime | None = None) -> ListingPa
         allergens=allergens,
         allergens_unknown=allergens_unknown,
         source="regex_fallback",
-        warning="AI parser unavailable; prefilled using basic text rules. Please review before posting.",
+        warning=warning,
+        api_error=api_error,
     )
 
 
@@ -167,7 +203,9 @@ def _extraction_prompt(text: str, now_ist: datetime) -> str:
         '- "total": integer >= 1 or null (number of portions)\n'
         '- "diet": one of "veg", "non-veg", "vegan", or null\n'
         '- "location": string or null (pickup spot)\n'
-        '- "expires_at": ISO-8601 datetime string in +05:30 (e.g. "2026-12-16T16:00+05:30") or null\n'
+        '- "expires_at": ISO-8601 datetime string in +05:30 (e.g. "2026-12-16T16:00+05:30") or null. '
+        "IMPORTANT: If the mentioned time has already passed today relative to the current IST time and the message "
+        'does NOT explicitly say "tomorrow" or a future date, you MUST return null for "expires_at" instead of guessing tomorrow.\n'
         '- "allergens": array of lowercase strings (e.g. ["dairy", "gluten", "nuts", "peanuts", "soy", "eggs", "sesame"]), '
         "[] if definitely allergen-free, or null if uncertain.\n\n"
         f"Donor message: {text}"
@@ -182,7 +220,12 @@ def _strip_json_fences(raw: str) -> str:
     return cleaned.strip()
 
 
-def _validate_extracted_dict(data: dict[str, Any], now_ist: datetime, source: str) -> ListingParseOut:
+def _validate_extracted_dict(
+    data: dict[str, Any],
+    now_ist: datetime,
+    source: str,
+    original_text: str,
+) -> ListingParseOut:
     if not isinstance(data, dict):
         raise ValueError("Model did not return a JSON object")
 
@@ -202,7 +245,17 @@ def _validate_extracted_dict(data: dict[str, Any], now_ist: datetime, source: st
     if location is not None:
         location = str(location).strip() or None
 
-    expires_at = _normalize_expires_at(data.get("expires_at"), now_ist)
+    raw_expires = data.get("expires_at")
+    expires_at = _normalize_expires_at(raw_expires, now_ist)
+
+    # Guard against an LLM guessing tomorrow when the donor did not mention tomorrow
+    mentions_tomorrow = bool(re.search(r"\btomorrow\b", original_text, re.IGNORECASE))
+    if expires_at and not mentions_tomorrow:
+        parsed_dt = datetime.fromisoformat(expires_at)
+        if parsed_dt.date() > now_ist.date():
+            same_day_candidate = parsed_dt.replace(year=now_ist.year, month=now_ist.month, day=now_ist.day)
+            if same_day_candidate <= now_ist:
+                expires_at = None
 
     raw_allergens = data.get("allergens")
     if raw_allergens is None:
@@ -217,6 +270,10 @@ def _validate_extracted_dict(data: dict[str, Any], now_ist: datetime, source: st
     if not any([food, total, diet, location, expires_at]):
         raise ValueError("Model returned empty fields")
 
+    warning: str | None = None
+    if expires_at is None:
+        warning = "Expiry time has already passed or could not be determined. Please fix the expiry time before posting."
+
     return ListingParseOut(
         food=food,
         total=total,
@@ -226,7 +283,8 @@ def _validate_extracted_dict(data: dict[str, Any], now_ist: datetime, source: st
         allergens=allergens,
         allergens_unknown=allergens_unknown,
         source=source,
-        warning=None,
+        warning=warning,
+        api_error=None,
     )
 
 
@@ -281,25 +339,28 @@ def _call_groq(text: str, api_key: str, model: str, now_ist: datetime) -> dict[s
     return json.loads(_strip_json_fences(raw_text))
 
 
-def parse_donor_message(text: str) -> ListingParseOut:
-    now_ist = datetime.now(IST)
+def parse_donor_message(text: str, now_ist: datetime | None = None) -> ListingParseOut:
+    now_ist = now_ist or datetime.now(IST)
     gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
     gemini_model = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
     groq_key = os.environ.get("GROQ_API_KEY", "").strip()
     groq_model = os.environ.get("GROQ_MODEL", DEFAULT_GROQ_MODEL).strip() or DEFAULT_GROQ_MODEL
 
+    errors: list[str] = []
+
     if gemini_key:
         try:
             data = _call_gemini(text, api_key=gemini_key, model=gemini_model, now_ist=now_ist)
-            return _validate_extracted_dict(data, now_ist=now_ist, source="gemini")
-        except Exception:
-            pass
+            return _validate_extracted_dict(data, now_ist=now_ist, source="gemini", original_text=text)
+        except Exception as exc:
+            errors.append(f"Gemini: {format_api_error(exc)}")
 
     if groq_key:
         try:
             data = _call_groq(text, api_key=groq_key, model=groq_model, now_ist=now_ist)
-            return _validate_extracted_dict(data, now_ist=now_ist, source="groq")
-        except Exception:
-            pass
+            return _validate_extracted_dict(data, now_ist=now_ist, source="groq", original_text=text)
+        except Exception as exc:
+            errors.append(f"Groq: {format_api_error(exc)}")
 
-    return regex_parse_message(text, now_ist=now_ist)
+    api_error = "; ".join(errors) if errors else None
+    return regex_parse_message(text, now_ist=now_ist, api_error=api_error)

@@ -13,6 +13,7 @@ from app.db import (
     transaction,
     utc_now,
 )
+from app.parser import format_api_error
 from app.schemas import ChatMessage, ChatResponse
 
 DEFAULT_GROQ_CHAT_MODEL = "openai/gpt-oss-120b"
@@ -141,7 +142,7 @@ def answer_chat(message: str, history: list[ChatMessage]) -> ChatResponse:
         if not reply:
             raise ValueError("Empty response from Groq")
         return ChatResponse(reply=reply, model=model, source="groq")
-    except Exception:
+    except Exception as exc:
         return ChatResponse(
             reply=_fallback_chat_reply(
                 listings,
@@ -150,4 +151,5 @@ def answer_chat(message: str, history: list[ChatMessage]) -> ChatResponse:
             ),
             model=model,
             source="fallback",
+            api_error=format_api_error(exc),
         )
