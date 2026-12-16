@@ -532,7 +532,9 @@ def test_seed_creates_expected_records(tmp_path):
     try:
         donors = conn.execute("SELECT name FROM users WHERE role = 'donor'").fetchall()
         claimers = conn.execute("SELECT name FROM users WHERE role = 'claimer'").fetchall()
-        listings = conn.execute("SELECT food, location, included_items FROM listings").fetchall()
+        listings = conn.execute(
+            "SELECT food, location, included_items, calories, protein_g, carbs_g, fat_g, nutrition_source FROM listings"
+        ).fetchall()
         now_str = to_utc_str(datetime.now(timezone.utc))
         future_listings = conn.execute(
             "SELECT COUNT(*) FROM listings WHERE expires_at > ?", (now_str,)
@@ -552,6 +554,11 @@ def test_seed_creates_expected_records(tmp_path):
         assert thali_rows[0]["included_items"] is not None
         assert "roti" in thali_rows[0]["included_items"]
         assert "gulab jamun" in thali_rows[0]["included_items"]
+        assert thali_rows[0]["calories"] is not None and thali_rows[0]["calories"] > 0
+        assert thali_rows[0]["protein_g"] is not None
+        assert thali_rows[0]["carbs_g"] is not None
+        assert thali_rows[0]["fat_g"] is not None
+        assert thali_rows[0]["nutrition_source"] == "ai"
     finally:
         conn.close()
 
@@ -1775,3 +1782,234 @@ def test_frontend_includes_thali_suggestions_dairy_prompt_and_detail_overlay(cli
     assert "pushState" in js
     assert "popstate" in js
     assert "hasDairyTriggerInItems" in js
+
+
+def test_nutrition_estimation_ai_fallback_and_validation(client, monkeypatch):
+    # 1. Too little information -> unavailable immediately
+    vague = client.post("/listings/estimate-nutrition", json={"food": "food", "included_items": []})
+    assert vague.status_code == 200
+    assert vague.json()["available"] is False
+    assert vague.json()["calories"] is None
+
+    # 2. No API key -> unavailable without error
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    no_key = client.post(
+        "/listings/estimate-nutrition",
+        json={"food": "Veg Thali", "diet": "veg", "included_items": ["3 roti", "dal", "rice"]},
+    )
+    assert no_key.status_code == 200
+    assert no_key.json()["available"] is False
+    assert no_key.json()["source"] == "unavailable"
+
+    # 3. Groq returns realistic estimates -> available=True
+    monkeypatch.setenv("GROQ_API_KEY", "fake-groq-key")
+
+    class GoodNutResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": '{"available": true, "calories": 650, "protein_g": 19.5, "carbs_g": 88, "fat_g": 21}'
+                        }
+                    }
+                ]
+            }
+
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: GoodNutResp())
+    ok = client.post(
+        "/listings/estimate-nutrition",
+        json={"food": "Veg Thali", "diet": "veg", "included_items": ["3 roti", "dal", "rice"]},
+    )
+    assert ok.status_code == 200
+    data = ok.json()
+    assert data["available"] is True
+    assert data["source"] == "groq"
+    assert data["calories"] == 650
+    assert data["protein_g"] == 19.5
+    assert data["carbs_g"] == 88.0
+    assert data["fat_g"] == 21.0
+
+    # 4. Unrealistic AI output (calories=99999) is rejected -> unavailable
+    class BadNutResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": '{"available": true, "calories": 99999, "protein_g": 20, "carbs_g": 50, "fat_g": 10}'
+                        }
+                    }
+                ]
+            }
+
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: BadNutResp())
+    bad = client.post("/listings/estimate-nutrition", json={"food": "Veg Thali", "included_items": ["dal"]})
+    assert bad.status_code == 200
+    assert bad.json()["available"] is False
+    assert bad.json()["calories"] is None
+
+
+def test_listing_nutrition_persistence_source_labels_and_bounds(client):
+    # Reject negative or unrealistic values
+    for bad_payload in [
+        {"calories": -5},
+        {"calories": 5000},
+        {"protein_g": -1},
+        {"protein_g": 300},
+        {"carbs_g": 500},
+        {"fat_g": 250},
+    ]:
+        res = client.post(
+            "/listings",
+            json={
+                "donor_id": 1,
+                "food": "Test Dish",
+                "total": 4,
+                "diet": "veg",
+                "location": "Bandra West",
+                "allergens": [],
+                "expires_at": _future_iso(60),
+                **bad_payload,
+            },
+        )
+        assert res.status_code == 422
+
+    # AI-sourced nutrition
+    ai_res = client.post(
+        "/listings",
+        json={
+            "donor_id": 1,
+            "food": "AI Thali",
+            "total": 5,
+            "diet": "veg",
+            "location": "Andheri West",
+            "allergens": [],
+            "expires_at": _future_iso(90),
+            "calories": 620,
+            "protein_g": 18.0,
+            "carbs_g": 85.0,
+            "fat_g": 20.0,
+            "nutrition_source": "ai",
+        },
+    )
+    assert ai_res.status_code == 201
+    assert ai_res.json()["nutrition_source"] == "ai"
+    assert ai_res.json()["calories"] == 620
+
+    # Donor-edited nutrition
+    donor_res = client.post(
+        "/listings",
+        json={
+            "donor_id": 1,
+            "food": "Custom Poha",
+            "total": 5,
+            "diet": "veg",
+            "location": "Malad West",
+            "allergens": [],
+            "expires_at": _future_iso(90),
+            "calories": 320,
+            "protein_g": 7.5,
+            "carbs_g": 52.0,
+            "fat_g": 8.0,
+            "nutrition_source": "donor",
+        },
+    )
+    assert donor_res.status_code == 201
+    assert donor_res.json()["nutrition_source"] == "donor"
+
+    # Optional nutrition omitted -> None
+    plain_res = client.post(
+        "/listings",
+        json={
+            "donor_id": 1,
+            "food": "Simple Rice",
+            "total": 5,
+            "diet": "veg",
+            "location": "Borivali West",
+            "allergens": [],
+            "expires_at": _future_iso(90),
+        },
+    )
+    assert plain_res.status_code == 201
+    assert plain_res.json()["calories"] is None
+    assert plain_res.json()["nutrition_source"] is None
+
+
+def test_legacy_db_migrates_listings_nutrition_preserving_data(tmp_path):
+    db_file = tmp_path / "legacy_pre_nutrition.db"
+    conn = get_connection(str(db_file))
+    try:
+        conn.executescript(
+            """
+            CREATE TABLE users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                role TEXT NOT NULL CHECK(role IN ('donor', 'claimer'))
+            );
+            CREATE TABLE listings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                donor_id INTEGER NOT NULL REFERENCES users(id),
+                food TEXT NOT NULL,
+                total INTEGER NOT NULL CHECK(total > 0),
+                remaining INTEGER NOT NULL CHECK(remaining >= 0),
+                diet TEXT NOT NULL,
+                location TEXT NOT NULL,
+                allergens TEXT DEFAULT NULL,
+                expires_at TEXT NOT NULL,
+                photo_path TEXT DEFAULT NULL,
+                included_items TEXT DEFAULT NULL
+            );
+            CREATE TABLE claims (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                listing_id INTEGER NOT NULL REFERENCES listings(id),
+                claimer_id INTEGER NOT NULL REFERENCES users(id),
+                qty INTEGER NOT NULL CHECK(qty > 0),
+                pickup_code TEXT NOT NULL UNIQUE,
+                status TEXT NOT NULL CHECK(status IN ('reserved', 'collected', 'expired', 'cancelled')),
+                created_at TEXT NOT NULL,
+                hold_until TEXT NOT NULL
+            );
+            INSERT INTO users (id, name, role) VALUES (1, 'Donor Keep', 'donor');
+            INSERT INTO listings (id, donor_id, food, total, remaining, diet, location, allergens, expires_at)
+            VALUES (1, 1, 'Preserved Upma', 4, 4, 'veg', 'Bandra West', '[]', '2099-01-01T00:00:00.000000Z');
+            """
+        )
+    finally:
+        conn.close()
+
+    init_db(str(db_file))
+
+    conn2 = get_connection(str(db_file))
+    try:
+        row = conn2.execute(
+            "SELECT food, calories, protein_g, carbs_g, fat_g, nutrition_source FROM listings WHERE id = 1"
+        ).fetchone()
+        assert row["food"] == "Preserved Upma"
+        assert row["calories"] is None
+        assert row["nutrition_source"] is None
+    finally:
+        conn2.close()
+
+
+def test_frontend_nutrition_ui_and_labels(client):
+    html = client.get("/").text
+    assert 'id="estimate-nutrition-btn"' in html
+    assert 'id="post-calories"' in html
+    assert 'id="post-protein"' in html
+    assert 'id="post-carbs"' in html
+    assert 'id="post-fat"' in html
+    assert 'placeholder="0"' not in html
+    assert "Nutrition not available" in html
+
+    js = client.get("/static/app.js").text
+    assert "Approximate, per portion. AI estimate." in js
+    assert "Entered by donor" in js
+    assert "/listings/estimate-nutrition" in js

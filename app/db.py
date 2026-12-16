@@ -90,7 +90,12 @@ def init_db(db_path: str | None = None) -> None:
                 allergens TEXT DEFAULT NULL,
                 expires_at TEXT NOT NULL,
                 photo_path TEXT DEFAULT NULL,
-                included_items TEXT DEFAULT NULL
+                included_items TEXT DEFAULT NULL,
+                calories INTEGER DEFAULT NULL,
+                protein_g REAL DEFAULT NULL,
+                carbs_g REAL DEFAULT NULL,
+                fat_g REAL DEFAULT NULL,
+                nutrition_source TEXT DEFAULT NULL
             );
 
             CREATE TABLE IF NOT EXISTS claims (
@@ -119,6 +124,7 @@ def init_db(db_path: str | None = None) -> None:
         _migrate_claims_status_check(conn)
         _migrate_listings_photo_path(conn)
         _migrate_listings_included_items(conn)
+        _migrate_listings_nutrition(conn)
     finally:
         conn.close()
 
@@ -135,6 +141,21 @@ def _migrate_listings_included_items(conn: sqlite3.Connection) -> None:
     cols = {row["name"] for row in conn.execute("PRAGMA table_info(listings)").fetchall()}
     if "included_items" not in cols:
         conn.execute("ALTER TABLE listings ADD COLUMN included_items TEXT DEFAULT NULL;")
+
+
+def _migrate_listings_nutrition(conn: sqlite3.Connection) -> None:
+    """Safely add optional macronutrient columns to existing listings tables without losing data."""
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(listings)").fetchall()}
+    alter_stmts = [
+        ("calories", "ALTER TABLE listings ADD COLUMN calories INTEGER DEFAULT NULL;"),
+        ("protein_g", "ALTER TABLE listings ADD COLUMN protein_g REAL DEFAULT NULL;"),
+        ("carbs_g", "ALTER TABLE listings ADD COLUMN carbs_g REAL DEFAULT NULL;"),
+        ("fat_g", "ALTER TABLE listings ADD COLUMN fat_g REAL DEFAULT NULL;"),
+        ("nutrition_source", "ALTER TABLE listings ADD COLUMN nutrition_source TEXT DEFAULT NULL;"),
+    ]
+    for col_name, stmt in alter_stmts:
+        if col_name not in cols:
+            conn.execute(stmt)
 
 
 def _migrate_claims_status_check(conn: sqlite3.Connection) -> None:

@@ -15,6 +15,7 @@ const state = {
   feedbackDrafts: new Map(),
   activeProfileDonorId: null,
   postIncludedItems: [],
+  nutritionSource: null,
   detailListingId: null,
   detailListingData: null,
   detailSavedScrollY: 0,
@@ -116,6 +117,14 @@ const els = {
   postItemsList: document.getElementById("post-items-list"),
   dairyAllergenPrompt: document.getElementById("dairy-allergen-prompt"),
   dairyAllergenAddBtn: document.getElementById("dairy-allergen-add-btn"),
+  estimateNutritionBtn: document.getElementById("estimate-nutrition-btn"),
+  clearNutritionBtn: document.getElementById("clear-nutrition-btn"),
+  estimateNutritionStatus: document.getElementById("estimate-nutrition-status"),
+  nutritionFeedback: document.getElementById("nutrition-feedback"),
+  postCalories: document.getElementById("post-calories"),
+  postProtein: document.getElementById("post-protein"),
+  postCarbs: document.getElementById("post-carbs"),
+  postFat: document.getElementById("post-fat"),
   postPhoto: document.getElementById("post-photo"),
   postPhotoPreviewWrap: document.getElementById("post-photo-preview-wrap"),
   postPhotoPreview: document.getElementById("post-photo-preview"),
@@ -156,6 +165,13 @@ const els = {
   detailPortionsFill: document.getElementById("detail-portions-fill"),
   detailIncludedEmpty: document.getElementById("detail-included-empty"),
   detailIncludedList: document.getElementById("detail-included-list"),
+  detailNutritionSource: document.getElementById("detail-nutrition-source"),
+  detailNutritionEmpty: document.getElementById("detail-nutrition-empty"),
+  detailNutritionGrid: document.getElementById("detail-nutrition-grid"),
+  detailCalories: document.getElementById("detail-calories"),
+  detailProtein: document.getElementById("detail-protein"),
+  detailCarbs: document.getElementById("detail-carbs"),
+  detailFat: document.getElementById("detail-fat"),
   detailReserveBar: document.getElementById("detail-reserve-bar"),
   detailQtyInput: document.getElementById("detail-qty-input"),
   detailReserveBtn: document.getElementById("detail-reserve-btn"),
@@ -668,6 +684,25 @@ function syncFoodDetailOverlay(item, options = {}) {
       const li = document.createElement("li");
       li.textContent = entry;
       els.detailIncludedList.appendChild(li);
+    }
+  }
+
+  const hasNutrition = [item.calories, item.protein_g, item.carbs_g, item.fat_g].some((v) => v != null);
+  if (els.detailNutritionGrid && els.detailNutritionEmpty && els.detailNutritionSource) {
+    if (hasNutrition) {
+      els.detailNutritionEmpty.classList.add("hidden");
+      els.detailNutritionGrid.classList.remove("hidden");
+      els.detailNutritionSource.classList.remove("hidden");
+      els.detailNutritionSource.textContent =
+        item.nutrition_source === "donor" ? "Entered by donor" : "Approximate, per portion. AI estimate.";
+      els.detailCalories.textContent = item.calories != null ? `${item.calories} kcal` : "-";
+      els.detailProtein.textContent = item.protein_g != null ? `${item.protein_g} g` : "-";
+      els.detailCarbs.textContent = item.carbs_g != null ? `${item.carbs_g} g` : "-";
+      els.detailFat.textContent = item.fat_g != null ? `${item.fat_g} g` : "-";
+    } else {
+      els.detailNutritionGrid.classList.add("hidden");
+      els.detailNutritionSource.classList.add("hidden");
+      els.detailNutritionEmpty.classList.remove("hidden");
     }
   }
 
@@ -2127,6 +2162,98 @@ els.postPhoto.addEventListener("change", () => {
 
 els.postPhotoRemove.addEventListener("click", clearSelectedPhoto);
 
+function getNutritionInputs() {
+  return [els.postCalories, els.postProtein, els.postCarbs, els.postFat].filter(Boolean);
+}
+
+function hasAnyNutritionInput() {
+  return getNutritionInputs().some((el) => el.value.trim() !== "");
+}
+
+function syncClearNutritionButton() {
+  if (els.clearNutritionBtn) {
+    els.clearNutritionBtn.classList.toggle("hidden", !hasAnyNutritionInput());
+  }
+}
+
+function clearNutritionInputs() {
+  for (const el of getNutritionInputs()) {
+    el.value = "";
+  }
+  state.nutritionSource = null;
+  syncClearNutritionButton();
+  if (els.nutritionFeedback) clearNotice(els.nutritionFeedback);
+}
+
+for (const nInput of getNutritionInputs()) {
+  nInput.addEventListener("input", () => {
+    state.nutritionSource = hasAnyNutritionInput() ? "donor" : null;
+    syncClearNutritionButton();
+  });
+}
+
+if (els.clearNutritionBtn) {
+  els.clearNutritionBtn.addEventListener("click", clearNutritionInputs);
+}
+
+if (els.estimateNutritionBtn) {
+  els.estimateNutritionBtn.addEventListener("click", async () => {
+    const food = els.postFood ? els.postFood.value.trim() : "";
+    if (!food) {
+      showNotice(els.nutritionFeedback, "Enter a food item name first to estimate nutrition.", "error");
+      return;
+    }
+
+    els.estimateNutritionBtn.disabled = true;
+    if (els.estimateNutritionStatus) els.estimateNutritionStatus.textContent = "Estimating...";
+    clearNotice(els.nutritionFeedback);
+
+    try {
+      const res = await apiFetch("/listings/estimate-nutrition", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          food,
+          diet: els.postDiet ? els.postDiet.value : null,
+          included_items: [...state.postIncludedItems],
+        }),
+      });
+
+      if (!res.available) {
+        clearNutritionInputs();
+        showNotice(
+          els.nutritionFeedback,
+          res.warning || "Nutrition not available. You can enter values manually or leave them blank.",
+          "info"
+        );
+        return;
+      }
+
+      if (els.postCalories) els.postCalories.value = res.calories != null ? String(res.calories) : "";
+      if (els.postProtein) els.postProtein.value = res.protein_g != null ? String(res.protein_g) : "";
+      if (els.postCarbs) els.postCarbs.value = res.carbs_g != null ? String(res.carbs_g) : "";
+      if (els.postFat) els.postFat.value = res.fat_g != null ? String(res.fat_g) : "";
+      state.nutritionSource = "ai";
+      syncClearNutritionButton();
+      showNotice(
+        els.nutritionFeedback,
+        "Approximate per-portion nutrition filled. Edit or clear before posting if needed.",
+        "success"
+      );
+    } catch (err) {
+      clearNutritionInputs();
+      showNotice(
+        els.nutritionFeedback,
+        "Nutrition not available right now. You can enter values manually or leave them blank.",
+        "info"
+      );
+    } finally {
+      els.estimateNutritionBtn.disabled = false;
+      if (els.estimateNutritionStatus) els.estimateNutritionStatus.textContent = "";
+    }
+  });
+}
+
 els.listingForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const user = currentUser();
@@ -2137,6 +2264,31 @@ els.listingForm.addEventListener("submit", async (e) => {
     showNotice(els.postFeedback, "Select an expiry date and time.", "error");
     return;
   }
+
+  const readOptNum = (el, maxVal, isInt = false) => {
+    if (!el || el.value.trim() === "") return { value: null };
+    const n = Number(el.value);
+    if (!Number.isFinite(n) || n < 0 || n > maxVal) {
+      return { error: true };
+    }
+    return { value: isInt ? Math.round(n) : Math.round(n * 10) / 10 };
+  };
+
+  const cal = readOptNum(els.postCalories, 3000, true);
+  const pro = readOptNum(els.postProtein, 250);
+  const carb = readOptNum(els.postCarbs, 400);
+  const fat = readOptNum(els.postFat, 200);
+  if (cal.error || pro.error || carb.error || fat.error) {
+    showNotice(
+      els.postFeedback,
+      "Nutrition values must be non-negative and realistic (calories <= 3000, protein <= 250g, carbs <= 400g, fat <= 200g).",
+      "error"
+    );
+    return;
+  }
+
+  const hasNut = [cal.value, pro.value, carb.value, fat.value].some((v) => v !== null);
+  const nutSource = hasNut ? state.nutritionSource || "donor" : null;
 
   const unknownAllergens = els.postAllergensUnknown.checked;
   const allergensList = unknownAllergens
@@ -2178,6 +2330,11 @@ els.listingForm.addEventListener("submit", async (e) => {
         expires_at: `${expiresVal}:00+05:30`,
         photo_path: photoPath,
         included_items: [...state.postIncludedItems],
+        calories: cal.value,
+        protein_g: pro.value,
+        carbs_g: carb.value,
+        fat_g: fat.value,
+        nutrition_source: nutSource,
       }),
     });
 
@@ -2191,6 +2348,7 @@ els.listingForm.addEventListener("submit", async (e) => {
     els.postAllergens.disabled = false;
     state.postIncludedItems = [];
     renderPostIncludedItems();
+    clearNutritionInputs();
     clearSelectedPhoto();
     setDefaultExpiryInput();
     clearNotice(els.parseFeedback);

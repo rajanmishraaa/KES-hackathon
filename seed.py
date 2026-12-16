@@ -48,6 +48,7 @@ def seed_database(db_path: str | None = None) -> None:
                     ["cashews"],
                     now + timedelta(hours=2),
                     None,
+                    None,
                 ),
                 (
                     donor_ids[0],
@@ -58,6 +59,7 @@ def seed_database(db_path: str | None = None) -> None:
                     ["dairy", "gluten"],
                     now + timedelta(hours=3),
                     ["3 roti", "paneer sabzi", "dal", "rice", "pickle", "onion", "gulab jamun"],
+                    (680, 21.0, 92.0, 22.0, "ai"),
                 ),
                 (
                     donor_ids[1],
@@ -68,6 +70,7 @@ def seed_database(db_path: str | None = None) -> None:
                     ["soy"],
                     now + timedelta(hours=1, minutes=30),
                     ["grilled chicken", "steamed rice", "sauteed veggies"],
+                    None,
                 ),
                 (
                     donor_ids[1],
@@ -77,6 +80,7 @@ def seed_database(db_path: str | None = None) -> None:
                     "Sunrise Bakery, Borivali West",
                     [],
                     now + timedelta(hours=4),
+                    None,
                     None,
                 ),
                 (
@@ -88,16 +92,19 @@ def seed_database(db_path: str | None = None) -> None:
                     None,
                     now + timedelta(minutes=45),
                     None,
+                    None,
                 ),
             ]
 
-            for donor_id, food, total, diet, location, allergens, exp, included_items in listings:
+            for donor_id, food, total, diet, location, allergens, exp, included_items, nutrition in listings:
+                calories, protein_g, carbs_g, fat_g, nut_src = nutrition or (None, None, None, None, None)
                 conn.execute(
                     """
                     INSERT INTO listings (
-                        donor_id, food, total, remaining, diet, location, allergens, expires_at, included_items
+                        donor_id, food, total, remaining, diet, location, allergens, expires_at, included_items,
+                        calories, protein_g, carbs_g, fat_g, nutrition_source
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         donor_id,
@@ -109,6 +116,11 @@ def seed_database(db_path: str | None = None) -> None:
                         encode_allergens(allergens),
                         to_utc_str(exp),
                         encode_included_items(included_items),
+                        calories,
+                        protein_g,
+                        carbs_g,
+                        fat_g,
+                        nut_src,
                     ),
                 )
         print("Seeded 2 donors, 2 claimers, and 5 listings.")

@@ -517,6 +517,71 @@
                 </button>
               </div>
             </div>
+            <div class="form-field form-field-full nutrition-form-block">
+              <div class="nutrition-header-row">
+                <label class="field-label nutrition-heading-label">Estimated nutrition per portion (optional)</label>
+                <div class="nutrition-btn-row">
+                  <button type="button" id="estimate-nutrition-btn" class="btn btn-secondary btn-small">
+                    Estimate nutrition
+                  </button>
+                  <button type="button" id="clear-nutrition-btn" class="btn btn-secondary btn-small hidden">
+                    Clear nutrition
+                  </button>
+                  <span id="estimate-nutrition-status" class="muted-note"></span>
+                </div>
+              </div>
+              <div id="nutrition-feedback" class="notice hidden" role="status"></div>
+              <div class="nutrition-inputs-grid">
+                <div class="form-field">
+                  <label for="post-calories" class="field-label">Calories (kcal)</label>
+                  <input
+                    id="post-calories"
+                    type="number"
+                    min="0"
+                    max="3000"
+                    step="1"
+                    class="input-control nutrition-input"
+                    placeholder="Optional"
+                  />
+                </div>
+                <div class="form-field">
+                  <label for="post-protein" class="field-label">Protein (g)</label>
+                  <input
+                    id="post-protein"
+                    type="number"
+                    min="0"
+                    max="250"
+                    step="0.5"
+                    class="input-control nutrition-input"
+                    placeholder="Optional"
+                  />
+                </div>
+                <div class="form-field">
+                  <label for="post-carbs" class="field-label">Carbs (g)</label>
+                  <input
+                    id="post-carbs"
+                    type="number"
+                    min="0"
+                    max="400"
+                    step="0.5"
+                    class="input-control nutrition-input"
+                    placeholder="Optional"
+                  />
+                </div>
+                <div class="form-field">
+                  <label for="post-fat" class="field-label">Fat (g)</label>
+                  <input
+                    id="post-fat"
+                    type="number"
+                    min="0"
+                    max="200"
+                    step="0.5"
+                    class="input-control nutrition-input"
+                    placeholder="Optional"
+                  />
+                </div>
+              </div>
+            </div>
             <div class="form-field form-field-full">
               <label for="post-photo" class="field-label">Add a photo (optional)</label>
               <input
@@ -703,6 +768,32 @@
             <h3 class="section-subheading">What's included</h3>
             <p id="detail-included-empty" class="muted-note hidden">Contents not listed by donor</p>
             <ul id="detail-included-list" class="detail-included-list"></ul>
+          </div>
+
+          <div class="card detail-nutrition-card">
+            <div class="detail-nutrition-header">
+              <h3 class="section-subheading">Nutrition per portion</h3>
+              <span id="detail-nutrition-source" class="muted-note hidden"></span>
+            </div>
+            <p id="detail-nutrition-empty" class="muted-note hidden">Nutrition not available</p>
+            <div id="detail-nutrition-grid" class="detail-nutrition-grid hidden">
+              <div class="nutrition-stat">
+                <span class="detail-meta-label">Calories</span>
+                <strong id="detail-calories" class="nutrition-stat-val">-</strong>
+              </div>
+              <div class="nutrition-stat">
+                <span class="detail-meta-label">Protein</span>
+                <strong id="detail-protein" class="nutrition-stat-val">-</strong>
+              </div>
+              <div class="nutrition-stat">
+                <span class="detail-meta-label">Carbs</span>
+                <strong id="detail-carbs" class="nutrition-stat-val">-</strong>
+              </div>
+              <div class="nutrition-stat">
+                <span class="detail-meta-label">Fat</span>
+                <strong id="detail-fat" class="nutrition-stat-val">-</strong>
+              </div>
+            </div>
           </div>
 
           <div id="detail-reserve-bar" class="detail-reserve-bar card">

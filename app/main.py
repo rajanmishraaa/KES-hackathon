@@ -24,7 +24,7 @@ from app.db import (
     transaction,
     utc_now,
 )
-from app.parser import parse_donor_message
+from app.parser import estimate_nutrition, parse_donor_message
 from app.uploads import MAX_UPLOAD_BYTES, get_uploads_dir, is_valid_photo_path, process_and_save_photo
 from app.schemas import (
     ChatRequest,
@@ -42,6 +42,8 @@ from app.schemas import (
     ListingOut,
     ListingParseOut,
     ListingParseRequest,
+    NutritionEstimateOut,
+    NutritionEstimateRequest,
     RecentDonorComment,
     StatsOut,
     TopDonor,
@@ -104,6 +106,11 @@ def _row_to_listing_out(row, now_str: str | None = None) -> ListingOut:
         photo_path=row["photo_path"] if "photo_path" in keys else None,
         included_items=included,
         is_expired=(row["expires_at"] <= compare_now),
+        calories=row["calories"] if "calories" in keys else None,
+        protein_g=row["protein_g"] if "protein_g" in keys else None,
+        carbs_g=row["carbs_g"] if "carbs_g" in keys else None,
+        fat_g=row["fat_g"] if "fat_g" in keys else None,
+        nutrition_source=row["nutrition_source"] if "nutrition_source" in keys else None,
     )
 
 
@@ -195,6 +202,11 @@ def parse_listing(payload: ListingParseRequest) -> ListingParseOut:
     return parse_donor_message(payload.text)
 
 
+@app.post("/listings/estimate-nutrition", response_model=NutritionEstimateOut)
+def estimate_listing_nutrition(payload: NutritionEstimateRequest) -> NutritionEstimateOut:
+    return estimate_nutrition(payload.food, payload.diet, payload.included_items)
+
+
 @app.post("/chat", response_model=ChatResponse)
 def chat_endpoint(payload: ChatRequest) -> ChatResponse:
     return answer_chat(payload.message, payload.history)
@@ -221,13 +233,18 @@ def create_listing(payload: ListingCreate) -> ListingOut:
         allergens_to_store = None if (payload.allergens_unknown or payload.allergens is None) else payload.allergens
         allergens_json = encode_allergens(allergens_to_store)
         included_json = encode_included_items(payload.included_items)
+        has_any_nutrition = any(
+            v is not None for v in (payload.calories, payload.protein_g, payload.carbs_g, payload.fat_g)
+        )
+        nutrition_source = (payload.nutrition_source or "donor") if has_any_nutrition else None
         with transaction(conn):
             cur = conn.execute(
                 """
                 INSERT INTO listings (
-                    donor_id, food, total, remaining, diet, location, allergens, expires_at, photo_path, included_items
+                    donor_id, food, total, remaining, diet, location, allergens, expires_at, photo_path, included_items,
+                    calories, protein_g, carbs_g, fat_g, nutrition_source
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     payload.donor_id,
@@ -240,6 +257,11 @@ def create_listing(payload: ListingCreate) -> ListingOut:
                     expires_utc_str,
                     payload.photo_path,
                     included_json,
+                    payload.calories,
+                    payload.protein_g,
+                    payload.carbs_g,
+                    payload.fat_g,
+                    nutrition_source,
                 ),
             )
             listing_id = cur.lastrowid

@@ -20,6 +20,11 @@ class ListingCreate(BaseModel):
     expires_at: datetime
     photo_path: str | None = None
     included_items: list[str] | None = None
+    calories: int | None = Field(default=None, ge=0, le=3000)
+    protein_g: float | None = Field(default=None, ge=0, le=250)
+    carbs_g: float | None = Field(default=None, ge=0, le=400)
+    fat_g: float | None = Field(default=None, ge=0, le=200)
+    nutrition_source: Literal["ai", "donor"] | None = None
 
 
 class ListingOut(BaseModel):
@@ -39,6 +44,27 @@ class ListingOut(BaseModel):
     photo_path: str | None = None
     included_items: list[str] = Field(default_factory=list)
     is_expired: bool = False
+    calories: int | None = None
+    protein_g: float | None = None
+    carbs_g: float | None = None
+    fat_g: float | None = None
+    nutrition_source: str | None = None
+
+
+class NutritionEstimateRequest(BaseModel):
+    food: str = Field(..., min_length=1)
+    diet: str | None = None
+    included_items: list[str] = Field(default_factory=list)
+
+
+class NutritionEstimateOut(BaseModel):
+    calories: int | None = None
+    protein_g: float | None = None
+    carbs_g: float | None = None
+    fat_g: float | None = None
+    available: bool = False
+    source: str
+    warning: str | None = None
 
 
 class ListingParseRequest(BaseModel):

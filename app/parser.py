@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 
 from app.db import IST
-from app.schemas import ListingParseOut
+from app.schemas import ListingParseOut, NutritionEstimateOut
 
 DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
@@ -366,10 +366,10 @@ def _validate_extracted_dict(
     )
 
 
-def _call_gemini(text: str, api_key: str, model: str, now_ist: datetime) -> dict[str, Any]:
+def _call_gemini_json(prompt: str, api_key: str, model: str) -> dict[str, Any]:
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     body = {
-        "contents": [{"parts": [{"text": _extraction_prompt(text, now_ist)}]}],
+        "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
             "responseMimeType": "application/json",
             "temperature": 0.1,
@@ -388,19 +388,13 @@ def _call_gemini(text: str, api_key: str, model: str, now_ist: datetime) -> dict
     return json.loads(_strip_json_fences(raw_text))
 
 
-def _call_groq(text: str, api_key: str, model: str, now_ist: datetime) -> dict[str, Any]:
+def _call_groq_json(system_msg: str, prompt: str, api_key: str, model: str) -> dict[str, Any]:
     url = "https://api.groq.com/openai/v1/chat/completions"
     body = {
         "model": model,
         "messages": [
-            {
-                "role": "system",
-                "content": "You extract structured surplus food listing details and respond strictly with valid JSON.",
-            },
-            {
-                "role": "user",
-                "content": _extraction_prompt(text, now_ist),
-            },
+            {"role": "system", "content": system_msg},
+            {"role": "user", "content": prompt},
         ],
         "response_format": {"type": "json_object"},
         "temperature": 0.1,
@@ -415,6 +409,19 @@ def _call_groq(text: str, api_key: str, model: str, now_ist: datetime) -> dict[s
     payload = resp.json()
     raw_text = payload["choices"][0]["message"]["content"]
     return json.loads(_strip_json_fences(raw_text))
+
+
+def _call_gemini(text: str, api_key: str, model: str, now_ist: datetime) -> dict[str, Any]:
+    return _call_gemini_json(_extraction_prompt(text, now_ist), api_key=api_key, model=model)
+
+
+def _call_groq(text: str, api_key: str, model: str, now_ist: datetime) -> dict[str, Any]:
+    return _call_groq_json(
+        "You extract structured surplus food listing details and respond strictly with valid JSON.",
+        _extraction_prompt(text, now_ist),
+        api_key=api_key,
+        model=model,
+    )
 
 
 def parse_donor_message(text: str, now_ist: datetime | None = None) -> ListingParseOut:
@@ -442,3 +449,134 @@ def parse_donor_message(text: str, now_ist: datetime | None = None) -> ListingPa
 
     api_error = "; ".join(errors) if errors else None
     return regex_parse_message(text, now_ist=now_ist, api_error=api_error)
+
+
+_VAGUE_FOOD_TERMS = {
+    "food",
+    "meal",
+    "meals",
+    "dish",
+    "dishes",
+    "item",
+    "items",
+    "snack",
+    "snacks",
+    "leftover",
+    "leftovers",
+    "box",
+    "boxes",
+    "packet",
+    "packets",
+    "something unusual",
+    "unusual",
+    "mystery",
+}
+
+
+def _has_enough_nutrition_context(food: str, included_items: list[str]) -> bool:
+    if any(len(item.strip()) >= 2 for item in included_items):
+        return True
+    cleaned = " ".join(re.findall(r"[a-z]+", food.lower()))
+    if len(cleaned) < 3 or cleaned in _VAGUE_FOOD_TERMS:
+        return False
+    return True
+
+
+def _validate_nutrition_dict(data: dict[str, Any], source: str) -> NutritionEstimateOut:
+    if not isinstance(data, dict) or data.get("available") is False:
+        return NutritionEstimateOut(
+            available=False,
+            source="unavailable",
+            warning="Not enough information to estimate nutrition. You can enter values manually or leave them blank.",
+        )
+
+    def _parse_num(val: Any, min_v: float, max_v: float, as_int: bool = False):
+        if val is None or isinstance(val, bool):
+            return None
+        num = float(val)
+        if num < min_v or num > max_v:
+            raise ValueError("Nutrition estimate out of realistic range")
+        return int(round(num)) if as_int else round(num, 1)
+
+    calories = _parse_num(data.get("calories"), 0, 3000, as_int=True)
+    protein_g = _parse_num(data.get("protein_g"), 0, 250)
+    carbs_g = _parse_num(data.get("carbs_g"), 0, 400)
+    fat_g = _parse_num(data.get("fat_g"), 0, 200)
+
+    vals = [v for v in (calories, protein_g, carbs_g, fat_g) if v is not None]
+    if not vals or all(v == 0 for v in vals):
+        return NutritionEstimateOut(
+            available=False,
+            source="unavailable",
+            warning="Nutrition not available for this description. You can enter values manually or leave them blank.",
+        )
+
+    return NutritionEstimateOut(
+        calories=calories,
+        protein_g=protein_g,
+        carbs_g=carbs_g,
+        fat_g=fat_g,
+        available=True,
+        source=source,
+        warning=None,
+    )
+
+
+def estimate_nutrition(
+    food: str,
+    diet: str | None = None,
+    included_items: list[str] | None = None,
+) -> NutritionEstimateOut:
+    items = [str(i).strip() for i in (included_items or []) if str(i).strip()]
+    if not _has_enough_nutrition_context(food, items):
+        return NutritionEstimateOut(
+            available=False,
+            source="unavailable",
+            warning="Not enough detail to estimate nutrition. Add a dish name or included items, or enter values manually.",
+        )
+
+    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    gemini_model = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
+    groq_key = os.environ.get("GROQ_API_KEY", "").strip()
+    groq_model = os.environ.get("GROQ_MODEL", DEFAULT_GROQ_MODEL).strip() or DEFAULT_GROQ_MODEL
+
+    items_str = ", ".join(items) if items else "not specified"
+    diet_str = (diet or "unspecified").strip()
+    prompt = (
+        "Estimate approximate macronutrients PER SINGLE PORTION for this Indian/community surplus food listing.\n"
+        "Return a JSON object with exactly these keys:\n"
+        '- "available": boolean (false if the dish is too vague/unknown to estimate reliably)\n'
+        '- "calories": integer (0..3000) or null\n'
+        '- "protein_g": number in grams (0..250) or null\n'
+        '- "carbs_g": number in grams (0..400) or null\n'
+        '- "fat_g": number in grams (0..200) or null\n'
+        "If uncertain, set available=false and all numbers to null.\n"
+        f"Food: {food.strip()}\n"
+        f"Diet: {diet_str}\n"
+        f"Included items per portion: {items_str}"
+    )
+
+    if gemini_key:
+        try:
+            data = _call_gemini_json(prompt, api_key=gemini_key, model=gemini_model)
+            return _validate_nutrition_dict(data, source="gemini")
+        except Exception:
+            pass
+
+    if groq_key:
+        try:
+            data = _call_groq_json(
+                "You estimate approximate per-portion nutrition and respond strictly with valid JSON.",
+                prompt,
+                api_key=groq_key,
+                model=groq_model,
+            )
+            return _validate_nutrition_dict(data, source="groq")
+        except Exception:
+            pass
+
+    return NutritionEstimateOut(
+        available=False,
+        source="unavailable",
+        warning="Nutrition estimate is unavailable right now. Leave blank or enter values manually.",
+    )

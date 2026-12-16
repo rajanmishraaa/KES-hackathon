@@ -2284,6 +2284,76 @@ body.detail-open .chat-widget {
   flex: 1;
 }
 
+/* Nutrition Inputs & Detail View */
+.nutrition-form-block {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg);
+}
+
+.nutrition-header-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.nutrition-heading-label {
+  margin-bottom: 0;
+}
+
+.nutrition-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.nutrition-inputs-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.detail-nutrition-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.detail-nutrition-header .section-subheading {
+  margin-bottom: 0;
+}
+
+.detail-nutrition-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.nutrition-stat {
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nutrition-stat-val {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--emerald-dark);
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 1023px) {
   .donor-stats-grid {
@@ -2361,6 +2431,11 @@ body.detail-open .chat-widget {
   .profile-metrics-grid,
   .detail-meta-grid {
     grid-template-columns: 1fr;
+  }
+
+  .nutrition-inputs-grid,
+  .detail-nutrition-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .detail-title {
