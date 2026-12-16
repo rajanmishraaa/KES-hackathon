@@ -1,0 +1,159 @@
+import json
+import os
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Iterator
+
+IST = timezone(timedelta(hours=5, minutes=30), name="IST")
+DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "secondserve.db"
+
+
+def get_db_path() -> str:
+    return os.environ.get("SECONDSERVE_DB_PATH", str(DEFAULT_DB_PATH))
+
+
+def get_hold_seconds() -> int:
+    raw = os.environ.get("HOLD_SECONDS", "900")
+    try:
+        val = int(raw)
+        return max(1, val)
+    except ValueError:
+        return 900
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def to_utc_str(dt: datetime) -> str:
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=IST)
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def parse_utc_str(value: str) -> datetime:
+    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=timezone.utc)
+
+
+def to_ist_str(utc_str: str) -> str:
+    dt = parse_utc_str(utc_str)
+    return dt.astimezone(IST).isoformat(timespec="seconds")
+
+
+def get_connection(db_path: str | None = None) -> sqlite3.Connection:
+    path = db_path or get_db_path()
+    conn = sqlite3.connect(path, timeout=30.0, check_same_thread=False, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON;")
+    conn.execute("PRAGMA journal_mode = WAL;")
+    conn.execute("PRAGMA busy_timeout = 30000;")
+    return conn
+
+
+@contextmanager
+def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    conn.execute("BEGIN IMMEDIATE;")
+    try:
+        yield conn
+        conn.execute("COMMIT;")
+    except Exception:
+        conn.execute("ROLLBACK;")
+        raise
+
+
+def init_db(db_path: str | None = None) -> None:
+    conn = get_connection(db_path)
+    try:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                role TEXT NOT NULL CHECK(role IN ('donor', 'claimer'))
+            );
+
+            CREATE TABLE IF NOT EXISTS listings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                donor_id INTEGER NOT NULL REFERENCES users(id),
+                food TEXT NOT NULL,
+                total INTEGER NOT NULL CHECK(total > 0),
+                remaining INTEGER NOT NULL CHECK(remaining >= 0),
+                diet TEXT NOT NULL,
+                location TEXT NOT NULL,
+                allergens TEXT NOT NULL DEFAULT '[]',
+                expires_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS claims (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                listing_id INTEGER NOT NULL REFERENCES listings(id),
+                claimer_id INTEGER NOT NULL REFERENCES users(id),
+                qty INTEGER NOT NULL CHECK(qty > 0),
+                pickup_code TEXT NOT NULL UNIQUE,
+                status TEXT NOT NULL CHECK(status IN ('reserved', 'collected', 'expired')),
+                created_at TEXT NOT NULL,
+                hold_until TEXT NOT NULL
+            );
+            """
+        )
+    finally:
+        conn.close()
+
+
+def expire_holds(conn: sqlite3.Connection, now: datetime | None = None) -> int:
+    """
+    Transition all reserved claims whose hold_until <= now to 'expired'
+    and restore their qty to the corresponding listing's remaining stock.
+    Must be called inside an active transaction (or starts one).
+    Returns total portions restored.
+    """
+    now_str = to_utc_str(now or utc_now())
+    rows = conn.execute(
+        """
+        SELECT id, listing_id, qty
+        FROM claims
+        WHERE status = 'reserved' AND hold_until <= ?
+        """,
+        (now_str,),
+    ).fetchall()
+
+    restored = 0
+    for row in rows:
+        res = conn.execute(
+            """
+            UPDATE claims
+            SET status = 'expired'
+            WHERE id = ? AND status = 'reserved'
+            """,
+            (row["id"],),
+        )
+        if res.rowcount == 1:
+            conn.execute(
+                """
+                UPDATE listings
+                SET remaining = MIN(total, remaining + ?)
+                WHERE id = ?
+                """,
+                (row["qty"], row["listing_id"]),
+            )
+            restored += row["qty"]
+    return restored
+
+
+def decode_allergens(raw: str) -> list[str]:
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, list):
+            return [str(a).strip().lower() for a in parsed if str(a).strip()]
+    except json.JSONDecodeError:
+        pass
+    return [a.strip().lower() for a in raw.split(",") if a.strip()]
+
+
+def encode_allergens(allergens: list[str]) -> str:
+    cleaned = sorted({a.strip().lower() for a in allergens if a.strip()})
+    return json.dumps(cleaned)
