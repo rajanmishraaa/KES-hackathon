@@ -48,12 +48,15 @@ def test_frontend_and_users_endpoint(client):
     for asset in [
         "/static/styles.css",
         "/static/app.js",
+        "/static/images/hero-claimer.jpg",
+        "/static/images/hero-donor.jpg",
         "/static/images/thali.jpg",
         "/static/images/biryani.jpg",
         "/static/images/paneer-naan.jpg",
         "/static/images/sandwiches.jpg",
         "/static/images/rice-bowl.jpg",
         "/static/images/fallback.jpg",
+        "/static/images/empty-state.jpg",
     ]:
         res = client.get(asset)
         assert res.status_code == 200

@@ -16,6 +16,7 @@ const state = {
 const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 const els = {
+  confettiLayer: document.getElementById("confetti-layer"),
   userSelect: document.getElementById("user-select"),
   userRoleNote: document.getElementById("user-role-note"),
   tabBtns: document.querySelectorAll(".tab-btn"),
@@ -28,9 +29,15 @@ const els = {
     "donor-verify": document.getElementById("tab-donor-verify"),
   },
   bannerPhoto: document.getElementById("banner-photo"),
+  bannerEyebrow: document.getElementById("banner-eyebrow"),
   bannerQuote: document.getElementById("banner-quote"),
   bannerSubtext: document.getElementById("banner-subtext"),
   bannerCtaBtn: document.getElementById("banner-cta-btn"),
+  reserveCelebration: document.getElementById("reserve-celebration"),
+  celebrationTitle: document.getElementById("celebration-title"),
+  celebrationDesc: document.getElementById("celebration-desc"),
+  celebrationCode: document.getElementById("celebration-code"),
+  celebrationViewBtn: document.getElementById("celebration-view-btn"),
   filterDiet: document.getElementById("filter-diet"),
   allergenFilters: document.getElementById("allergen-filters"),
   allergenUnknownNote: document.getElementById("allergen-unknown-note"),
@@ -121,21 +128,21 @@ function escapeHtml(text) {
 function matchFoodPhoto(foodName) {
   const low = (foodName || "").toLowerCase();
   if (low.includes("biryani") || low.includes("pulao")) {
-    return { src: "/static/images/biryani.jpg", alt: `Photo of ${foodName || "vegetable biryani"}` };
+    return { src: "/static/images/biryani.jpg", alt: `Illustrative photo of ${foodName || "vegetable biryani"}` };
   }
   if (low.includes("paneer") || low.includes("naan") || low.includes("curry") || low.includes("masala")) {
-    return { src: "/static/images/paneer-naan.jpg", alt: `Photo of ${foodName || "paneer curry and naan"}` };
+    return { src: "/static/images/paneer-naan.jpg", alt: `Illustrative photo of ${foodName || "paneer curry and naan"}` };
   }
   if (low.includes("sandwich") || low.includes("wrap") || low.includes("bread") || low.includes("bun")) {
-    return { src: "/static/images/sandwiches.jpg", alt: `Photo of ${foodName || "fresh vegetable sandwiches"}` };
+    return { src: "/static/images/sandwiches.jpg", alt: `Illustrative photo of ${foodName || "fresh vegetable sandwiches"}` };
   }
   if (low.includes("thali") || low.includes("meal tray") || low.includes("chapati") || low.includes("roti")) {
-    return { src: "/static/images/thali.jpg", alt: `Photo of ${foodName || "vegetarian thali meal"}` };
+    return { src: "/static/images/thali.jpg", alt: `Illustrative photo of ${foodName || "vegetarian thali meal"}` };
   }
   if (low.includes("chicken") || low.includes("rice bowl") || low.includes("egg")) {
-    return { src: "/static/images/rice-bowl.jpg", alt: `Photo of ${foodName || "rice bowl meal"}` };
+    return { src: "/static/images/rice-bowl.jpg", alt: `Illustrative photo of ${foodName || "chicken rice bowl"}` };
   }
-  return { src: "/static/images/fallback.jpg", alt: `Photo of ${foodName || "fresh surplus food"}` };
+  return { src: "/static/images/fallback.jpg", alt: `Illustrative photo of ${foodName || "fresh campus meal"}` };
 }
 
 function formatIstShort(isoStr) {
@@ -169,21 +176,20 @@ function setDefaultExpiryInput() {
 function formatCountdown(targetIso) {
   const diffSec = Math.floor((new Date(targetIso).getTime() - Date.now()) / 1000);
   if (diffSec <= 0) {
-    return { text: "Expired", urgent: true, pulse: true, expired: true, diffSec: 0 };
+    return { text: "Expired", urgent: true, pulse: true, expired: true };
   }
   const hrs = Math.floor(diffSec / 3600);
   const mins = Math.floor((diffSec % 3600) / 60);
   const secs = diffSec % 60;
   const pad = (n) => String(n).padStart(2, "0");
   if (hrs > 0) {
-    return { text: `${hrs}h ${mins}m left`, urgent: false, pulse: false, expired: false, diffSec };
+    return { text: `${hrs}h ${mins}m left`, urgent: false, pulse: false, expired: false };
   }
   return {
     text: `${pad(mins)}:${pad(secs)} left`,
     urgent: diffSec < 30 * 60,
     pulse: diffSec < 120,
     expired: false,
-    diffSec,
   };
 }
 
@@ -211,7 +217,7 @@ function animateNumber(el, targetVal) {
     el.textContent = String(target);
     return;
   }
-  const duration = 300;
+  const duration = 360;
   const startTime = performance.now();
   function step(now) {
     const t = Math.min(1, (now - startTime) / duration);
@@ -222,6 +228,50 @@ function animateNumber(el, targetVal) {
     }
   }
   requestAnimationFrame(step);
+}
+
+function launchCelebrationConfetti() {
+  if (REDUCED_MOTION.matches) return;
+  const colors = ["#166534", "#22c55e", "#ea580c", "#f59e0b", "#fde047"];
+  const count = 28;
+  for (let i = 0; i < count; i += 1) {
+    const piece = document.createElement("span");
+    piece.className = "confetti-piece";
+    piece.style.left = `${20 + Math.random() * 60}vw`;
+    piece.style.top = `${15 + Math.random() * 20}vh`;
+    piece.style.backgroundColor = colors[i % colors.length];
+    piece.style.setProperty("--dx", `${Math.round((Math.random() - 0.5) * 280)}px`);
+    piece.style.setProperty("--dy", `${Math.round(160 + Math.random() * 240)}px`);
+    piece.style.setProperty("--rot", `${Math.round((Math.random() - 0.5) * 720)}deg`);
+    els.confettiLayer.appendChild(piece);
+    setTimeout(() => piece.remove(), 1200);
+  }
+}
+
+function setupScrollReveals() {
+  const items = document.querySelectorAll(".reveal-on-scroll");
+  if (REDUCED_MOTION.matches || !("IntersectionObserver" in window)) {
+    items.forEach((el) => el.classList.add("is-visible"));
+    return;
+  }
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("is-visible");
+        }
+      }
+    },
+    { threshold: 0.08 }
+  );
+  items.forEach((el) => observer.observe(el));
+}
+
+function triggerVisiblePanelReveals(panel) {
+  if (!panel) return;
+  panel.querySelectorAll(".reveal-on-scroll").forEach((el) => {
+    el.classList.add("is-visible");
+  });
 }
 
 async function apiFetch(url, options = {}) {
@@ -274,26 +324,25 @@ function syncRoleEnvironment(forceDefaultTab = false) {
   const isDonor = user.role === "donor";
   els.userRoleNote.textContent = isDonor ? "Donor" : "Claimer";
 
-  // Switch role tabs cleanly
   for (const btn of els.tabBtns) {
-    const btnRole = btn.dataset.role;
-    btn.classList.toggle("hidden", btnRole !== user.role);
+    btn.classList.toggle("hidden", btn.dataset.role !== user.role);
   }
 
-  // Update Head Banner by role
   if (isDonor) {
-    els.bannerPhoto.src = "/static/images/paneer-naan.jpg";
-    els.bannerPhoto.alt = "Fresh paneer butter masala and naan";
+    els.bannerPhoto.src = "/static/images/hero-donor.jpg";
+    els.bannerPhoto.alt = "Sunlit Indian campus kitchen counter ready for surplus portioning";
+    els.bannerEyebrow.textContent = "Donor kitchen portal";
     els.bannerQuote.textContent = "What's extra for you is lunch for someone.";
     els.bannerSubtext.textContent =
-      "Share leftover portions in seconds and verify pickup coupons at the counter.";
+      "Share leftover trays in seconds and verify pickup coupons right at the counter.";
     els.bannerCtaBtn.textContent = "Post food";
   } else {
-    els.bannerPhoto.src = "/static/images/thali.jpg";
-    els.bannerPhoto.alt = "Fresh vegetarian campus thali meal";
+    els.bannerPhoto.src = "/static/images/hero-claimer.jpg";
+    els.bannerPhoto.alt = "Sunlit Indian campus canteen dining spread";
+    els.bannerEyebrow.textContent = "Campus surplus rescue";
     els.bannerQuote.textContent = "Good food deserves a plate, not a bin.";
     els.bannerSubtext.textContent =
-      "Fresh surplus meals from campus kitchens and events, ready for pickup today.";
+      "Fresh extra meals from campus kitchens and events, ready to reserve and pick up before closing.";
     els.bannerCtaBtn.textContent = "Find food";
   }
 
@@ -367,7 +416,7 @@ function buildFoodCard(item, animateIndex, keyPrefix) {
 
   if (!state.initialFeedRendered && animateIndex >= 0) {
     card.classList.add("card-enter");
-    card.style.animationDelay = `${Math.min(animateIndex * 45, 200)}ms`;
+    card.style.animationDelay = `${Math.min(animateIndex * 50, 220)}ms`;
   }
 
   const photo = matchFoodPhoto(item.food);
@@ -380,10 +429,22 @@ function buildFoodCard(item, animateIndex, keyPrefix) {
   img.alt = photo.alt;
   img.loading = "lazy";
 
+  const scrim = document.createElement("div");
+  scrim.className = "card-photo-scrim";
+  scrim.setAttribute("aria-hidden", "true");
+
+  const dietBadge = document.createElement("span");
+  dietBadge.className = "diet-badge";
+  dietBadge.textContent = item.diet;
+
   const badge = document.createElement("span");
   badge.className = "expiry-badge";
 
-  photoWrap.append(img, badge);
+  const illNote = document.createElement("span");
+  illNote.className = "illustrative-note";
+  illNote.textContent = "Illustrative image";
+
+  photoWrap.append(img, scrim, dietBadge, badge, illNote);
   card.appendChild(photoWrap);
 
   const body = document.createElement("div");
@@ -442,6 +503,7 @@ function buildFoodCard(item, animateIndex, keyPrefix) {
 
 function updateFoodCard(card, item) {
   const badge = card.querySelector(".expiry-badge");
+  const dietBadge = card.querySelector(".diet-badge");
   const titleEl = card.querySelector(".listing-food");
   const locEl = card.querySelector(".listing-loc");
   const untilEl = card.querySelector(".listing-until");
@@ -451,9 +513,8 @@ function updateFoodCard(card, item) {
   const fillEl = card.querySelector(".portions-fill");
   const qtyInput = card.querySelector(".qty-input");
 
-  if (titleEl.textContent !== item.food) {
-    titleEl.textContent = item.food;
-  }
+  if (titleEl.textContent !== item.food) titleEl.textContent = item.food;
+  if (dietBadge.textContent !== item.diet) dietBadge.textContent = item.diet;
 
   const cd = formatCountdown(item.expires_at);
   badge.setAttribute("data-expires-at", item.expires_at);
@@ -471,7 +532,7 @@ function updateFoodCard(card, item) {
     : item.allergens && item.allergens.length > 0
     ? `Allergens: ${item.allergens.join(", ")}`
     : "Allergens: none";
-  const subText = `${item.diet.toUpperCase()} | ${allergenText} | ${item.donor_name || "Donor"}`;
+  const subText = `${allergenText} | ${item.donor_name || "Donor"}`;
   if (submeta.textContent !== subText) submeta.textContent = subText;
 
   const leftStr = `${item.remaining} left`;
@@ -531,8 +592,8 @@ function renderClaimerFeedSections() {
       ? "No meals match your filters"
       : "No surplus food listed right now";
     els.feedEmptyDesc.textContent = filtered
-      ? "Try clearing your diet or allergen filters to see all available food on campus."
-      : "Campus kitchens post surplus meals before closing. Check back shortly.";
+      ? "Try clearing your diet or allergen filters to see all available dishes."
+      : "Campus kitchens post extra meals right before closing. Check back soon or review your active coupons.";
     els.emptyResetBtn.classList.toggle("hidden", !filtered);
     els.feedEmpty.classList.remove("hidden");
     state.initialFeedRendered = true;
@@ -541,7 +602,6 @@ function renderClaimerFeedSections() {
 
   els.feedEmpty.classList.add("hidden");
 
-  // Ending soon: items expiring within 2 hours (fallback to top 2 soonest if all are > 2h)
   const twoHoursMs = 2 * 60 * 60 * 1000;
   let endingSoon = state.listings.filter(
     (item) => new Date(item.expires_at).getTime() - Date.now() <= twoHoursMs
@@ -717,11 +777,13 @@ async function handleReserve(listingId, qty, btn) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ listing_id: listingId, claimer_id: user.id, qty }),
     });
-    showNotice(
-      els.findFeedback,
-      `Reserved ${claim.qty} portions. Pickup coupon: ${claim.pickup_code} (see My reservations).`,
-      "success"
-    );
+
+    els.celebrationTitle.textContent = `${claim.qty} portions of ${claim.food} reserved!`;
+    els.celebrationDesc.textContent = `Pick up at ${claim.location} before ${formatIstShort(claim.hold_until)}.`;
+    els.celebrationCode.textContent = claim.pickup_code;
+    els.reserveCelebration.classList.remove("hidden");
+    launchCelebrationConfetti();
+
     await refreshFeed();
   } catch (err) {
     showNotice(els.findFeedback, err.message, "error");
@@ -907,6 +969,7 @@ function switchTab(tabName) {
     panel.classList.toggle("hidden", name !== tabName);
     panel.classList.toggle("active", name === tabName);
   }
+  triggerVisiblePanelReveals(els.tabPanels[tabName]);
   refreshActiveTab();
 }
 
@@ -957,6 +1020,7 @@ els.bannerCtaBtn.addEventListener("click", () => {
   document.querySelector(".main-content").scrollIntoView({ behavior: REDUCED_MOTION.matches ? "auto" : "smooth" });
 });
 
+els.celebrationViewBtn.addEventListener("click", () => switchTab("reservations"));
 els.emptyReservationsBtn.addEventListener("click", () => switchTab("reservations"));
 els.emptyFindFoodBtn.addEventListener("click", () => switchTab("find"));
 els.donorGotoPostBtn.addEventListener("click", () => switchTab("donor-post"));
@@ -969,6 +1033,7 @@ els.userSelect.addEventListener("change", () => {
   localStorage.setItem("secondserve_user_id", String(state.currentUserId));
   state.confirmingCancelIds.clear();
   state.initialFeedRendered = false;
+  els.reserveCelebration.classList.add("hidden");
   clearNotice(els.findFeedback);
   clearNotice(els.reservationsFeedback);
   clearNotice(els.donorDashFeedback);
@@ -1180,6 +1245,7 @@ els.chatForm.addEventListener("submit", async (e) => {
 
 async function init() {
   setDefaultExpiryInput();
+  setupScrollReveals();
   try {
     await loadUsers();
   } catch (err) {
