@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SecondServe - Campus Surplus Food Rescue</title>
+  <link rel="icon" type="image/png" href="/static/images/favicon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -18,7 +19,9 @@
   <header class="site-header">
     <div class="container header-inner">
       <div class="brand-block">
-        <div class="brand-mark" aria-hidden="true">S</div>
+        <div class="brand-logo-wrap">
+          <img src="/static/images/logo.png" alt="SecondServe logo" class="brand-logo" width="32" height="32" />
+        </div>
         <div>
           <h1 class="site-title">SecondServe</h1>
           <p class="site-subtitle">Campus surplus food market</p>
@@ -47,27 +50,29 @@
   </header>
 
   <!-- Large Animated Full-Width Hero -->
-  <section class="head-banner" aria-label="Featured banner">
-    <img
-      id="banner-photo"
-      src="/static/images/hero-claimer.jpg"
-      alt="Sunlit Indian campus canteen dining spread"
-      class="banner-photo"
-    />
-    <div class="banner-overlay" aria-hidden="true"></div>
-    <div class="container banner-content">
-      <span id="banner-eyebrow" class="banner-eyebrow">Campus surplus rescue</span>
-      <h2 id="banner-quote" class="banner-quote">Good food deserves a plate, not a bin.</h2>
-      <p id="banner-subtext" class="banner-subtext">
-        Fresh extra meals from campus kitchens and events, ready to reserve and pick up before closing.
-      </p>
-      <div class="banner-actions">
-        <button type="button" id="banner-cta-btn" class="btn btn-accent banner-cta">
-          Find food
-        </button>
+  <div class="banner-shell" id="banner-shell">
+    <section class="head-banner" id="head-banner" aria-label="Featured banner">
+      <img
+        id="banner-photo"
+        src="/static/images/hero-claimer.jpg"
+        alt="Sunlit Indian campus canteen dining spread"
+        class="banner-photo"
+      />
+      <div class="banner-overlay" aria-hidden="true"></div>
+      <div class="container banner-content" id="banner-content">
+        <span id="banner-eyebrow" class="banner-eyebrow">Campus surplus rescue</span>
+        <h2 id="banner-quote" class="banner-quote">Good food deserves a plate, not a bin.</h2>
+        <p id="banner-subtext" class="banner-subtext">
+          Fresh extra meals from campus kitchens and events, ready to reserve and pick up before closing.
+        </p>
+        <div class="banner-actions">
+          <button type="button" id="banner-cta-btn" class="btn btn-accent banner-cta">
+            Find food
+          </button>
+        </div>
       </div>
-    </div>
-  </section>
+    </section>
+  </div>
 
   <main class="container main-content">
     <!-- ==================== CLAIMER: FIND FOOD ==================== -->
@@ -450,7 +455,12 @@
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <span>SecondServe - Campus Surplus Food Rescue</span>
+      <div class="footer-brand">
+        <div class="brand-logo-wrap brand-logo-wrap-sm">
+          <img src="/static/images/logo.png" alt="SecondServe logo" class="brand-logo" width="24" height="24" />
+        </div>
+        <span>SecondServe - Campus Surplus Food Rescue</span>
+      </div>
       <span>All times displayed in IST (+05:30) | Illustrative food photography</span>
     </div>
   </footer>

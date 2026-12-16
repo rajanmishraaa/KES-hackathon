@@ -48,13 +48,18 @@ def test_frontend_and_users_endpoint(client):
     for asset in [
         "/static/styles.css",
         "/static/app.js",
+        "/static/images/logo.png",
+        "/static/images/favicon.png",
         "/static/images/hero-claimer.jpg",
         "/static/images/hero-donor.jpg",
         "/static/images/thali.jpg",
         "/static/images/biryani.jpg",
+        "/static/images/chicken-biryani.jpg",
         "/static/images/paneer-naan.jpg",
         "/static/images/sandwiches.jpg",
         "/static/images/rice-bowl.jpg",
+        "/static/images/samosa.jpg",
+        "/static/images/fruit.jpg",
         "/static/images/fallback.jpg",
         "/static/images/empty-state.jpg",
     ]:
@@ -849,3 +854,51 @@ def test_donor_dashboard_endpoint(client):
     # Non-donor and missing donor errors
     assert client.get("/donors/3/dashboard").status_code == 400
     assert client.get("/donors/999/dashboard").status_code == 404
+
+
+def test_post_vada_pav_and_unusual_boxes_as_donor(client):
+    # Parse and post "20 plates vada pav at Gate 2"
+    p1 = client.post("/listings/parse", json={"text": "20 plates vada pav at Gate 2"}).json()
+    assert p1["total"] == 20
+    assert p1["location"] == "Gate 2"
+    assert "vada pav" in p1["food"].lower()
+
+    r1 = client.post(
+        "/listings",
+        json={
+            "donor_id": 1,
+            "food": p1["food"],
+            "total": p1["total"],
+            "diet": p1["diet"] or "veg",
+            "location": p1["location"],
+            "allergens": p1["allergens"],
+            "allergens_unknown": p1["allergens_unknown"],
+            "expires_at": _future_iso(120),
+        },
+    )
+    assert r1.status_code == 201
+
+    # Parse and post "15 boxes of something unusual"
+    p2 = client.post("/listings/parse", json={"text": "15 boxes of something unusual"}).json()
+    assert p2["total"] == 15
+    assert p2["food"] is not None
+
+    r2 = client.post(
+        "/listings",
+        json={
+            "donor_id": 1,
+            "food": p2["food"],
+            "total": p2["total"],
+            "diet": p2["diet"] or "veg",
+            "location": p2["location"] or "Main Gate",
+            "allergens": p2["allergens"],
+            "allergens_unknown": p2["allergens_unknown"],
+            "expires_at": _future_iso(90),
+        },
+    )
+    assert r2.status_code == 201
+
+    feed = client.get("/listings").json()
+    foods = [item["food"].lower() for item in feed]
+    assert any("vada pav" in f for f in foods)
+    assert any("unusual" in f for f in foods)

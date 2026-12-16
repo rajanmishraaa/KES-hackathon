@@ -17,6 +17,10 @@ const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 const els = {
   confettiLayer: document.getElementById("confetti-layer"),
+  siteHeader: document.querySelector(".site-header"),
+  bannerShell: document.getElementById("banner-shell"),
+  headBanner: document.getElementById("head-banner"),
+  bannerContent: document.getElementById("banner-content"),
   userSelect: document.getElementById("user-select"),
   userRoleNote: document.getElementById("user-role-note"),
   tabBtns: document.querySelectorAll(".tab-btn"),
@@ -125,24 +129,98 @@ function escapeHtml(text) {
   return div.innerHTML;
 }
 
-function matchFoodPhoto(foodName) {
-  const low = (foodName || "").toLowerCase();
-  if (low.includes("biryani") || low.includes("pulao")) {
-    return { src: "/static/images/biryani.jpg", alt: `Illustrative photo of ${foodName || "vegetable biryani"}` };
+function normalizeFoodQuery(foodName) {
+  let s = (foodName || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
+  s = s.replace(/\s+/g, " ").trim();
+  const replacements = [
+    [/\bbiriyani(s)?\b/g, "biryani"],
+    [/\bbiryanis\b/g, "biryani"],
+    [/\bpulav(s)?\b/g, "pulao"],
+    [/\bpilaf(s)?\b/g, "pulao"],
+    [/\bsandwiches\b/g, "sandwich"],
+    [/\btoasties\b/g, "sandwich"],
+    [/\bpaninis\b/g, "sandwich"],
+    [/\bsamosas\b/g, "samosa"],
+    [/\bthalis\b/g, "thali"],
+    [/\bchapathi(s)?\b/g, "chapati"],
+    [/\bchapatis\b/g, "chapati"],
+    [/\brotis\b/g, "roti"],
+    [/\bnaans\b/g, "naan"],
+    [/\bfruits\b/g, "fruit"],
+    [/\boats\b/g, "oat"],
+    [/\bparathas\b/g, "paratha"],
+    [/\bparottas\b/g, "paratha"],
+    [/\bvadapav\b/g, "vada pav"],
+    [/\bwada pav\b/g, "vada pav"],
+    [/\bpavbhaji\b/g, "pav bhaji"],
+    [/\bidlis\b/g, "idli"],
+    [/\bidly\b/g, "idli"],
+    [/\bdosas\b/g, "dosa"],
+    [/\bdosai\b/g, "dosa"],
+    [/\bburgers\b/g, "burger"],
+    [/\bpizzas\b/g, "pizza"],
+    [/\bnoodles\b/g, "noodle"],
+    [/\bdaal\b/g, "dal"],
+    [/\bsabji\b/g, "sabzi"],
+    [/\bchai\b/g, "tea"],
+  ];
+  for (const [pat, rep] of replacements) {
+    s = s.replace(pat, rep);
   }
-  if (low.includes("paneer") || low.includes("naan") || low.includes("curry") || low.includes("masala")) {
-    return { src: "/static/images/paneer-naan.jpg", alt: `Illustrative photo of ${foodName || "paneer curry and naan"}` };
+  return s;
+}
+
+function matchFoodPhoto(foodName, diet) {
+  const q = normalizeFoodQuery(foodName);
+  const lowDiet = (diet || "").trim().toLowerCase();
+  const isVegOnly = lowDiet === "veg" || lowDiet === "vegan";
+
+  // Most specific matches first; veg/vegan listings never show meat photos
+  if (!isVegOnly) {
+    if (q.includes("chicken") && q.includes("biryani")) {
+      return {
+        src: "/static/images/chicken-biryani.jpg",
+        alt: `Illustrative photo of ${foodName || "chicken biryani"}`,
+      };
+    }
+    if (q.includes("chicken") && (q.includes("rice bowl") || q.includes("bowl") || q.includes("rice"))) {
+      return {
+        src: "/static/images/rice-bowl.jpg",
+        alt: `Illustrative photo of ${foodName || "chicken rice bowl"}`,
+      };
+    }
+    if (q.includes("chicken") || (q.includes("egg") && q.includes("bowl"))) {
+      return {
+        src: "/static/images/rice-bowl.jpg",
+        alt: `Illustrative photo of ${foodName || "chicken meal"}`,
+      };
+    }
   }
-  if (low.includes("sandwich") || low.includes("wrap") || low.includes("bread") || low.includes("bun")) {
-    return { src: "/static/images/sandwiches.jpg", alt: `Illustrative photo of ${foodName || "fresh vegetable sandwiches"}` };
+
+  if (q.includes("biryani")) {
+    return { src: "/static/images/biryani.jpg", alt: `Illustrative photo of ${foodName || "veg biryani"}` };
   }
-  if (low.includes("thali") || low.includes("meal tray") || low.includes("chapati") || low.includes("roti")) {
-    return { src: "/static/images/thali.jpg", alt: `Illustrative photo of ${foodName || "vegetarian thali meal"}` };
+  if (q.includes("samosa")) {
+    return { src: "/static/images/samosa.jpg", alt: `Illustrative photo of ${foodName || "samosa"}` };
   }
-  if (low.includes("chicken") || low.includes("rice bowl") || low.includes("egg")) {
-    return { src: "/static/images/rice-bowl.jpg", alt: `Illustrative photo of ${foodName || "chicken rice bowl"}` };
+  if (q.includes("paneer") || q.includes("butter masala") || q.includes("naan")) {
+    return { src: "/static/images/paneer-naan.jpg", alt: `Illustrative photo of ${foodName || "paneer and naan"}` };
   }
-  return { src: "/static/images/fallback.jpg", alt: `Illustrative photo of ${foodName || "fresh campus meal"}` };
+  if (q.includes("sandwich")) {
+    return { src: "/static/images/sandwiches.jpg", alt: `Illustrative photo of ${foodName || "vegetable sandwiches"}` };
+  }
+  if (q.includes("thali") || q.includes("meal tray")) {
+    return { src: "/static/images/thali.jpg", alt: `Illustrative photo of ${foodName || "vegetarian thali"}` };
+  }
+  if (q.includes("fruit") || q.includes("oat")) {
+    return { src: "/static/images/fruit.jpg", alt: `Illustrative photo of ${foodName || "fruit and oat cups"}` };
+  }
+
+  // Neutral covered food container fallback (never an unrelated dish)
+  return {
+    src: "/static/images/fallback.jpg",
+    alt: `Illustrative photo of covered food containers for ${foodName || "surplus food"}`,
+  };
 }
 
 function formatIstShort(isoStr) {
@@ -419,7 +497,7 @@ function buildFoodCard(item, animateIndex, keyPrefix) {
     card.style.animationDelay = `${Math.min(animateIndex * 50, 220)}ms`;
   }
 
-  const photo = matchFoodPhoto(item.food);
+  const photo = matchFoodPhoto(item.food, item.diet);
   const photoWrap = document.createElement("div");
   photoWrap.className = "card-photo-wrap";
 
@@ -502,6 +580,7 @@ function buildFoodCard(item, animateIndex, keyPrefix) {
 }
 
 function updateFoodCard(card, item) {
+  const img = card.querySelector(".card-photo");
   const badge = card.querySelector(".expiry-badge");
   const dietBadge = card.querySelector(".diet-badge");
   const titleEl = card.querySelector(".listing-food");
@@ -512,6 +591,12 @@ function updateFoodCard(card, item) {
   const totalText = card.querySelector(".portions-total-text");
   const fillEl = card.querySelector(".portions-fill");
   const qtyInput = card.querySelector(".qty-input");
+
+  const photo = matchFoodPhoto(item.food, item.diet);
+  if (img && !img.src.endsWith(photo.src)) {
+    img.src = photo.src;
+    img.alt = photo.alt;
+  }
 
   if (titleEl.textContent !== item.food) titleEl.textContent = item.food;
   if (dietBadge.textContent !== item.diet) dietBadge.textContent = item.diet;
@@ -1243,9 +1328,55 @@ els.chatForm.addEventListener("submit", async (e) => {
   }
 });
 
+function setupBannerScroll() {
+  let ticking = false;
+
+  function applyScrollState() {
+    ticking = false;
+    const y = window.scrollY || 0;
+
+    // Hysteresis prevents header height oscillation near threshold
+    if (y > 110) {
+      els.siteHeader.classList.add("is-scrolled");
+    } else if (y < 30) {
+      els.siteHeader.classList.remove("is-scrolled");
+    }
+
+    if (REDUCED_MOTION.matches) {
+      els.headBanner.style.opacity = "";
+      els.headBanner.style.transform = "";
+      els.bannerContent.style.opacity = "";
+      return;
+    }
+
+    const shellHeight = els.bannerShell ? els.bannerShell.offsetHeight || 380 : 380;
+    const progress = Math.min(1, Math.max(0, y / (shellHeight * 0.85)));
+    const scaleY = 1 - progress * 0.35;
+    const shiftY = -progress * 22;
+
+    els.headBanner.style.opacity = String(1 - progress);
+    els.headBanner.style.transform = `translateY(${shiftY}px) scaleY(${scaleY})`;
+    els.bannerContent.style.opacity = String(Math.max(0, 1 - progress * 1.35));
+  }
+
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (!ticking) {
+        ticking = true;
+        requestAnimationFrame(applyScrollState);
+      }
+    },
+    { passive: true }
+  );
+
+  applyScrollState();
+}
+
 async function init() {
   setDefaultExpiryInput();
   setupScrollReveals();
+  setupBannerScroll();
   try {
     await loadUsers();
   } catch (err) {
