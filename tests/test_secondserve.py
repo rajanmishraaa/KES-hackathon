@@ -517,17 +517,21 @@ def test_seed_creates_expected_records(tmp_path):
     seed_database(str(db_file))
     conn = get_connection(str(db_file))
     try:
-        donors = conn.execute("SELECT COUNT(*) FROM users WHERE role = 'donor'").fetchone()[0]
-        claimers = conn.execute("SELECT COUNT(*) FROM users WHERE role = 'claimer'").fetchone()[0]
-        listings = conn.execute("SELECT COUNT(*) FROM listings").fetchone()[0]
+        donors = conn.execute("SELECT name FROM users WHERE role = 'donor'").fetchall()
+        claimers = conn.execute("SELECT name FROM users WHERE role = 'claimer'").fetchall()
+        listings = conn.execute("SELECT location FROM listings").fetchall()
         now_str = to_utc_str(datetime.now(timezone.utc))
         future_listings = conn.execute(
             "SELECT COUNT(*) FROM listings WHERE expires_at > ?", (now_str,)
         ).fetchone()[0]
-        assert donors == 2
-        assert claimers == 2
-        assert listings == 5
+        assert len(donors) == 2
+        assert len(claimers) == 2
+        assert len(listings) == 5
         assert future_listings == 5
+        donor_names = {r["name"] for r in donors}
+        assert "Spice Garden Restaurant" in donor_names
+        assert "Sunrise Bakery & Caterers" in donor_names
+        assert any("Wedding Hall" in r["location"] for r in listings)
     finally:
         conn.close()
 

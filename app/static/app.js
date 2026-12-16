@@ -18,6 +18,7 @@ const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)");
 const els = {
   confettiLayer: document.getElementById("confetti-layer"),
   siteHeader: document.querySelector(".site-header"),
+  headerSpacer: document.getElementById("header-spacer"),
   bannerShell: document.getElementById("banner-shell"),
   headBanner: document.getElementById("head-banner"),
   bannerContent: document.getElementById("banner-content"),
@@ -408,19 +409,19 @@ function syncRoleEnvironment(forceDefaultTab = false) {
 
   if (isDonor) {
     els.bannerPhoto.src = "/static/images/hero-donor.jpg";
-    els.bannerPhoto.alt = "Sunlit Indian campus kitchen counter ready for surplus portioning";
-    els.bannerEyebrow.textContent = "Donor kitchen portal";
+    els.bannerPhoto.alt = "Sunlit commercial kitchen counter ready for surplus portioning";
+    els.bannerEyebrow.textContent = "Donor kitchen & store portal";
     els.bannerQuote.textContent = "What's extra for you is lunch for someone.";
     els.bannerSubtext.textContent =
-      "Share leftover trays in seconds and verify pickup coupons right at the counter.";
+      "Share leftover trays or boxes in seconds and verify pickup coupons right at the counter.";
     els.bannerCtaBtn.textContent = "Post food";
   } else {
     els.bannerPhoto.src = "/static/images/hero-claimer.jpg";
-    els.bannerPhoto.alt = "Sunlit Indian campus canteen dining spread";
-    els.bannerEyebrow.textContent = "Campus surplus rescue";
+    els.bannerPhoto.alt = "Warm sunlit restaurant and community dining spread";
+    els.bannerEyebrow.textContent = "Community surplus rescue";
     els.bannerQuote.textContent = "Good food deserves a plate, not a bin.";
     els.bannerSubtext.textContent =
-      "Fresh extra meals from campus kitchens and events, ready to reserve and pick up before closing.";
+      "Fresh extra meals from local restaurants, bakeries, offices, and events, ready to reserve before closing.";
     els.bannerCtaBtn.textContent = "Find food";
   }
 
@@ -678,7 +679,7 @@ function renderClaimerFeedSections() {
       : "No surplus food listed right now";
     els.feedEmptyDesc.textContent = filtered
       ? "Try clearing your diet or allergen filters to see all available dishes."
-      : "Campus kitchens post extra meals right before closing. Check back soon or review your active coupons.";
+      : "Local kitchens, bakeries, and caterers post extra meals right before closing. Check back soon or review your active coupons.";
     els.emptyResetBtn.classList.toggle("hidden", !filtered);
     els.feedEmpty.classList.remove("hidden");
     state.initialFeedRendered = true;
@@ -1328,18 +1329,43 @@ els.chatForm.addEventListener("submit", async (e) => {
   }
 });
 
+function syncHeaderSpacer() {
+  if (els.siteHeader && els.headerSpacer) {
+    els.headerSpacer.style.height = `${els.siteHeader.offsetHeight}px`;
+  }
+}
+
 function setupBannerScroll() {
   let ticking = false;
+  let lastY = window.scrollY || 0;
+  document.body.classList.add("nav-visible");
+  syncHeaderSpacer();
+
+  if ("ResizeObserver" in window && els.siteHeader) {
+    new ResizeObserver(syncHeaderSpacer).observe(els.siteHeader);
+  }
+  window.addEventListener("resize", syncHeaderSpacer, { passive: true });
+
+  function setHeaderVisible(visible) {
+    els.siteHeader.classList.toggle("is-hidden", !visible);
+    document.body.classList.toggle("nav-visible", visible);
+  }
 
   function applyScrollState() {
     ticking = false;
-    const y = window.scrollY || 0;
+    const y = Math.max(0, window.scrollY || 0);
+    const delta = y - lastY;
+    const headerH = els.siteHeader ? els.siteHeader.offsetHeight || 112 : 112;
 
-    // Hysteresis prevents header height oscillation near threshold
-    if (y > 110) {
-      els.siteHeader.classList.add("is-scrolled");
-    } else if (y < 30) {
-      els.siteHeader.classList.remove("is-scrolled");
+    if (y <= 50) {
+      setHeaderVisible(true);
+      lastY = y;
+    } else if (delta > 6 && y > headerH + 16) {
+      setHeaderVisible(false);
+      lastY = y;
+    } else if (delta < -4) {
+      setHeaderVisible(true);
+      lastY = y;
     }
 
     if (REDUCED_MOTION.matches) {

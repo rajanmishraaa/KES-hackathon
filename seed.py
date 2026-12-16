@@ -14,12 +14,12 @@ def seed_database(db_path: str | None = None) -> None:
                 return
 
             donors = [
-                ("Green Leaf Bistro", "donor"),
-                ("Campus Central Cafeteria", "donor"),
+                ("Spice Garden Restaurant", "donor"),
+                ("Sunrise Bakery & Caterers", "donor"),
             ]
             claimers = [
-                ("Aarav Sharma", "claimer"),
-                ("Community Hope Kitchen", "claimer"),
+                ("Asha Shelter Network", "claimer"),
+                ("Neha Verma", "claimer"),
             ]
 
             donor_ids: list[int] = []
@@ -36,7 +36,7 @@ def seed_database(db_path: str | None = None) -> None:
                     "Vegetable Biryani Trays",
                     12,
                     "veg",
-                    "Hall A Canteen",
+                    "Grand Lotus Wedding Hall, Indiranagar",
                     ["cashews"],
                     now + timedelta(hours=2),
                 ),
@@ -45,7 +45,7 @@ def seed_database(db_path: str | None = None) -> None:
                     "Paneer Butter Masala & Naan",
                     8,
                     "veg",
-                    "Hall B Mess",
+                    "Spice Garden Restaurant, MG Road",
                     ["dairy", "gluten"],
                     now + timedelta(hours=3),
                 ),
@@ -54,7 +54,7 @@ def seed_database(db_path: str | None = None) -> None:
                     "Grilled Chicken Rice Bowls",
                     15,
                     "non-veg",
-                    "Main Auditorium Foyer",
+                    "TechPark North Office Canteen",
                     ["soy"],
                     now + timedelta(hours=1, minutes=30),
                 ),
@@ -63,16 +63,16 @@ def seed_database(db_path: str | None = None) -> None:
                     "Mixed Fruit & Oat Cups",
                     10,
                     "vegan",
-                    "Central Library Porch",
+                    "Sunrise Bakery, Koramangala",
                     [],
                     now + timedelta(hours=4),
                 ),
                 (
                     donor_ids[0],
-                    "Event Sandwich Platters",
+                    "Vegetable Sandwich Platters",
                     6,
                     "veg",
-                    "Seminar Hall 2",
+                    "Civic Community Hall, Jayanagar",
                     None,
                     now + timedelta(minutes=45),
                 ),

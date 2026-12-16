@@ -110,7 +110,9 @@ def answer_chat(message: str, history: list[ChatMessage]) -> ChatResponse:
     )
 
     system_prompt = (
-        "You are the SecondServe campus surplus food assistant. Keep answers brief, plain, and accurate. "
+        "You are the SecondServe community surplus food assistant. Keep answers brief, plain, and accurate. "
+        "SecondServe connects local donors (restaurants, bakeries, caterers, event halls, offices, and households) "
+        "with nearby claimers (NGOs, shelters, students, workers, and neighbours). "
         "Do not use emojis or markdown headings. Never invent food listings.\n"
         f"How SecondServe works: Claimers reserve portions to get a one-time pickup code held for "
         f"{hold_seconds} seconds or until food expiry (whichever is sooner). Uncollected holds automatically return "

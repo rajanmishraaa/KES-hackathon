@@ -1,6 +1,6 @@
 # Image Credits
 
-Images in `app/static/images/` were generated using the project's `image-generator` tool (Nano Banana) in a consistent warm sunlit Indian campus style, compressed for web delivery, and contain no text or logos. Food cards display an `"Illustrative image"` caption.
+Images in `app/static/images/` were generated using the project's `image-generator` tool (Nano Banana) in a consistent warm sunlit Indian dining/kitchen style, compressed for web delivery, and contain no text or logos. Food cards display an `"Illustrative image"` caption.
 
 ## Active Images
 
@@ -8,12 +8,12 @@ Images in `app/static/images/` were generated using the project's `image-generat
 | :--- | :--- | :--- | :--- |
 | `logo.png` | Header & footer brand icon (128x128 transparent PNG) | Flat forest-green bowl with saffron-and-green leaf | AI-generated (`image-generator`) |
 | `favicon.png` | Browser tab favicon (32x32 transparent PNG) | Resized version of `logo.png` | AI-generated (`image-generator`) |
-| `hero-claimer.jpg` | Claimer hero banner | Warm sunlit Indian campus canteen dining spread | AI-generated (`image-generator`) |
-| `hero-donor.jpg` | Donor hero banner | Sunlit Indian campus kitchen counter with steel trays | AI-generated (`image-generator`) |
+| `hero-claimer.jpg` | Claimer hero banner | Warm sunlit dining hall spread with steel thalis and breads | AI-generated (`image-generator`) |
+| `hero-donor.jpg` | Donor hero banner | Sunlit commercial kitchen counter with steel trays and eco boxes | AI-generated (`image-generator`) |
 | `thali.jpg` | Thali / meal tray cards | Indian veg thali on a stainless steel tray | AI-generated (`image-generator`) |
 | `biryani.jpg` | Veg biryani cards | Vegetable biryani in a terracotta bowl with raita | AI-generated (`image-generator`) |
 | `chicken-biryani.jpg` | Non-veg chicken biryani cards | Tandoori chicken biryani in a terracotta bowl with raita | AI-generated (`image-generator`) |
-| `sandwiches.jpg` | Sandwich cards | Toasted Indian vegetable chutney sandwiches on a platter | AI-generated (`image-generator`) |
+| `sandwiches.jpg` | Sandwich cards | Toasted vegetable chutney sandwiches on a platter | AI-generated (`image-generator`) |
 | `rice-bowl.jpg` | Chicken rice bowl cards | Grilled tandoori chicken saffron rice bowl | AI-generated (`image-generator`) |
 | `paneer-naan.jpg` | Paneer / butter masala / naan cards | Creamy paneer butter masala with butter naan | AI-generated (`image-generator`) |
 | `samosa.jpg` | Samosa cards | Golden Punjabi samosas with mint and tamarind chutneys | AI-generated (`image-generator`) |
@@ -23,4 +23,4 @@ Images in `app/static/images/` were generated using the project's `image-generat
 
 ## Pending Quota Note
 
-Additional requested dish photos (`vada pav`, `pulao`, `fried rice`, `noodles`, `pasta`, `burger`, `pizza`, `pav bhaji`, `idli`, `dosa`, `poha`, `upma`, `paratha`, `roti sabzi`, `dal rice`, `chicken curry`, `sweets`, `cake`, `juice`, `tea`) could not be generated in this session because the image-generation model quota returned `HTTP 429 RESOURCE_EXHAUSTED` (reset in ~4h 37m). Unmatched items safely fall back to the neutral covered container image (`fallback.jpg`).
+Additional requested dish photos and fresh city/community hero variations could not be generated in this session because the image-generation model quota returned `HTTP 429 RESOURCE_EXHAUSTED` (reset in ~4h 31m). Unmatched items safely fall back to the neutral covered container image (`fallback.jpg`).
