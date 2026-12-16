@@ -93,6 +93,29 @@ class StatsOut(BaseModel):
     top_donors: list[TopDonor]
 
 
+class DonorListingSummary(BaseModel):
+    id: int
+    food: str
+    total: int
+    remaining: int
+    diet: str
+    location: str
+    allergens: list[str] | None
+    allergens_unknown: bool
+    expires_at: str
+    status: str
+
+
+class DonorDashboardOut(BaseModel):
+    donor_id: int
+    donor_name: str
+    open_listings: int
+    portions_reserved: int
+    meals_collected: int
+    portions_returned: int
+    listings: list[DonorListingSummary]
+
+
 class ChatMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: str = Field(..., min_length=1, max_length=2000)

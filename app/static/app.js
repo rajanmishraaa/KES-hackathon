@@ -11,10 +11,6 @@ const state = {
   chatHistory: [],
   initialFeedRendered: false,
   confirmingCancelIds: new Set(),
-  statsCache: {
-    meals_saved: 0,
-    meals_recovered_from_no_shows: 0,
-  },
 };
 
 const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -25,13 +21,16 @@ const els = {
   tabBtns: document.querySelectorAll(".tab-btn"),
   tabPanels: {
     find: document.getElementById("tab-find"),
-    donate: document.getElementById("tab-donate"),
+    reservations: document.getElementById("tab-reservations"),
     impact: document.getElementById("tab-impact"),
+    "donor-dashboard": document.getElementById("tab-donor-dashboard"),
+    "donor-post": document.getElementById("tab-donor-post"),
+    "donor-verify": document.getElementById("tab-donor-verify"),
   },
-  stripDonateBtn: document.getElementById("strip-donate-btn"),
-  stripMealsSaved: document.getElementById("strip-meals-saved"),
-  stripListingsOpen: document.getElementById("strip-listings-open"),
-  stripMealsRecovered: document.getElementById("strip-meals-recovered"),
+  bannerPhoto: document.getElementById("banner-photo"),
+  bannerQuote: document.getElementById("banner-quote"),
+  bannerSubtext: document.getElementById("banner-subtext"),
+  bannerCtaBtn: document.getElementById("banner-cta-btn"),
   filterDiet: document.getElementById("filter-diet"),
   allergenFilters: document.getElementById("allergen-filters"),
   allergenUnknownNote: document.getElementById("allergen-unknown-note"),
@@ -42,12 +41,32 @@ const els = {
   feedEmptyTitle: document.getElementById("feed-empty-title"),
   feedEmptyDesc: document.getElementById("feed-empty-desc"),
   emptyResetBtn: document.getElementById("empty-reset-btn"),
-  emptyDonateBtn: document.getElementById("empty-donate-btn"),
+  emptyReservationsBtn: document.getElementById("empty-reservations-btn"),
+  endingSoonSection: document.getElementById("ending-soon-section"),
+  endingSoonList: document.getElementById("ending-soon-list"),
+  allFoodSection: document.getElementById("all-food-section"),
   feedList: document.getElementById("feed-list"),
-  claimerHoldsSection: document.getElementById("claimer-holds-section"),
+  reservationsFeedback: document.getElementById("reservations-feedback"),
   holdsEmpty: document.getElementById("holds-empty"),
+  emptyFindFoodBtn: document.getElementById("empty-find-food-btn"),
   holdsList: document.getElementById("holds-list"),
-  donorRoleWarning: document.getElementById("donor-role-warning"),
+  statsFeedback: document.getElementById("stats-feedback"),
+  statsLoading: document.getElementById("stats-loading"),
+  statMealsSaved: document.getElementById("stat-meals-saved"),
+  statMealsRecovered: document.getElementById("stat-meals-recovered"),
+  topDonorsEmpty: document.getElementById("top-donors-empty"),
+  topDonorsList: document.getElementById("top-donors-list"),
+  donorDashboardTitle: document.getElementById("donor-dashboard-title"),
+  donorGotoPostBtn: document.getElementById("donor-goto-post-btn"),
+  donorEmptyPostBtn: document.getElementById("donor-empty-post-btn"),
+  donorDashFeedback: document.getElementById("donor-dash-feedback"),
+  donorStatOpen: document.getElementById("donor-stat-open"),
+  donorStatReserved: document.getElementById("donor-stat-reserved"),
+  donorStatCollected: document.getElementById("donor-stat-collected"),
+  donorStatReturned: document.getElementById("donor-stat-returned"),
+  donorListingsEmpty: document.getElementById("donor-listings-empty"),
+  donorListingsTableWrap: document.getElementById("donor-listings-table-wrap"),
+  donorListingsTbody: document.getElementById("donor-listings-tbody"),
   parseForm: document.getElementById("parse-form"),
   donorMessage: document.getElementById("donor-message"),
   parseBtn: document.getElementById("parse-btn"),
@@ -69,12 +88,6 @@ const els = {
   verifyFeedback: document.getElementById("verify-feedback"),
   donorClaimsEmpty: document.getElementById("donor-claims-empty"),
   donorClaimsList: document.getElementById("donor-claims-list"),
-  statsFeedback: document.getElementById("stats-feedback"),
-  statsLoading: document.getElementById("stats-loading"),
-  statMealsSaved: document.getElementById("stat-meals-saved"),
-  statMealsRecovered: document.getElementById("stat-meals-recovered"),
-  topDonorsEmpty: document.getElementById("top-donors-empty"),
-  topDonorsList: document.getElementById("top-donors-list"),
   chatPanel: document.getElementById("chat-panel"),
   chatToggleBtn: document.getElementById("chat-toggle-btn"),
   chatCloseBtn: document.getElementById("chat-close-btn"),
@@ -108,39 +121,21 @@ function escapeHtml(text) {
 function matchFoodPhoto(foodName) {
   const low = (foodName || "").toLowerCase();
   if (low.includes("biryani") || low.includes("pulao")) {
-    return {
-      src: "/static/images/biryani.jpg",
-      alt: `Photo of ${foodName || "vegetable biryani"}`,
-    };
+    return { src: "/static/images/biryani.jpg", alt: `Photo of ${foodName || "vegetable biryani"}` };
   }
   if (low.includes("paneer") || low.includes("naan") || low.includes("curry") || low.includes("masala")) {
-    return {
-      src: "/static/images/paneer-naan.jpg",
-      alt: `Photo of ${foodName || "paneer curry and naan"}`,
-    };
+    return { src: "/static/images/paneer-naan.jpg", alt: `Photo of ${foodName || "paneer curry and naan"}` };
   }
   if (low.includes("sandwich") || low.includes("wrap") || low.includes("bread") || low.includes("bun")) {
-    return {
-      src: "/static/images/sandwiches.jpg",
-      alt: `Photo of ${foodName || "fresh vegetable sandwiches"}`,
-    };
+    return { src: "/static/images/sandwiches.jpg", alt: `Photo of ${foodName || "fresh vegetable sandwiches"}` };
   }
   if (low.includes("thali") || low.includes("meal tray") || low.includes("chapati") || low.includes("roti")) {
-    return {
-      src: "/static/images/thali.jpg",
-      alt: `Photo of ${foodName || "vegetarian thali meal"}`,
-    };
+    return { src: "/static/images/thali.jpg", alt: `Photo of ${foodName || "vegetarian thali meal"}` };
   }
   if (low.includes("chicken") || low.includes("rice bowl") || low.includes("egg")) {
-    return {
-      src: "/static/images/rice-bowl.jpg",
-      alt: `Photo of ${foodName || "rice bowl meal"}`,
-    };
+    return { src: "/static/images/rice-bowl.jpg", alt: `Photo of ${foodName || "rice bowl meal"}` };
   }
-  return {
-    src: "/static/images/fallback.jpg",
-    alt: `Photo of ${foodName || "fresh surplus food"}`,
-  };
+  return { src: "/static/images/fallback.jpg", alt: `Photo of ${foodName || "fresh surplus food"}` };
 }
 
 function formatIstShort(isoStr) {
@@ -174,20 +169,21 @@ function setDefaultExpiryInput() {
 function formatCountdown(targetIso) {
   const diffSec = Math.floor((new Date(targetIso).getTime() - Date.now()) / 1000);
   if (diffSec <= 0) {
-    return { text: "Expired", urgent: true, pulse: true, expired: true };
+    return { text: "Expired", urgent: true, pulse: true, expired: true, diffSec: 0 };
   }
   const hrs = Math.floor(diffSec / 3600);
   const mins = Math.floor((diffSec % 3600) / 60);
   const secs = diffSec % 60;
   const pad = (n) => String(n).padStart(2, "0");
   if (hrs > 0) {
-    return { text: `${hrs}h ${mins}m left`, urgent: false, pulse: false, expired: false };
+    return { text: `${hrs}h ${mins}m left`, urgent: false, pulse: false, expired: false, diffSec };
   }
   return {
     text: `${pad(mins)}:${pad(secs)} left`,
     urgent: diffSec < 30 * 60,
     pulse: diffSec < 120,
     expired: false,
+    diffSec,
   };
 }
 
@@ -269,23 +265,47 @@ async function loadUsers() {
     state.currentUserId = defaultUser.id;
     els.userSelect.value = String(defaultUser.id);
   }
-  syncRoleUi();
+  syncRoleEnvironment(true);
 }
 
-function syncRoleUi() {
+function syncRoleEnvironment(forceDefaultTab = false) {
   const user = currentUser();
-  if (!user) {
-    els.userRoleNote.textContent = "";
-    return;
-  }
-  els.userRoleNote.textContent = user.role === "donor" ? "Donor" : "Claimer";
-
+  if (!user) return;
   const isDonor = user.role === "donor";
-  els.donorRoleWarning.classList.toggle("hidden", isDonor);
-  els.postListingBtn.disabled = !isDonor;
-  els.verifyBtn.disabled = !isDonor;
+  els.userRoleNote.textContent = isDonor ? "Donor" : "Claimer";
 
-  els.claimerHoldsSection.classList.toggle("hidden", isDonor);
+  // Switch role tabs cleanly
+  for (const btn of els.tabBtns) {
+    const btnRole = btn.dataset.role;
+    btn.classList.toggle("hidden", btnRole !== user.role);
+  }
+
+  // Update Head Banner by role
+  if (isDonor) {
+    els.bannerPhoto.src = "/static/images/paneer-naan.jpg";
+    els.bannerPhoto.alt = "Fresh paneer butter masala and naan";
+    els.bannerQuote.textContent = "What's extra for you is lunch for someone.";
+    els.bannerSubtext.textContent =
+      "Share leftover portions in seconds and verify pickup coupons at the counter.";
+    els.bannerCtaBtn.textContent = "Post food";
+  } else {
+    els.bannerPhoto.src = "/static/images/thali.jpg";
+    els.bannerPhoto.alt = "Fresh vegetarian campus thali meal";
+    els.bannerQuote.textContent = "Good food deserves a plate, not a bin.";
+    els.bannerSubtext.textContent =
+      "Fresh surplus meals from campus kitchens and events, ready for pickup today.";
+    els.bannerCtaBtn.textContent = "Find food";
+  }
+
+  const allowedClaimer = ["find", "reservations", "impact"];
+  const allowedDonor = ["donor-dashboard", "donor-post", "donor-verify"];
+  const allowed = isDonor ? allowedDonor : allowedClaimer;
+
+  if (forceDefaultTab || !allowed.includes(state.activeTab)) {
+    switchTab(isDonor ? "donor-dashboard" : "find");
+  } else {
+    refreshActiveTab();
+  }
 }
 
 function getSelectedExcludedAllergens() {
@@ -302,24 +322,10 @@ function clearFilters() {
   els.allergenFilters.querySelectorAll('input[type="checkbox"]').forEach((box) => {
     box.checked = false;
   });
-  refreshFeedAndHolds();
+  refreshFeed();
 }
 
-async function refreshStripSummary(openCount) {
-  if (typeof openCount === "number") {
-    els.stripListingsOpen.textContent = String(openCount);
-  }
-  try {
-    const stats = await apiFetch("/stats");
-    state.statsCache = stats;
-    els.stripMealsSaved.textContent = String(stats.meals_saved);
-    els.stripMealsRecovered.textContent = String(stats.meals_recovered_from_no_shows);
-  } catch {
-    // Keep last known strip values if stats call fails temporarily
-  }
-}
-
-async function refreshFeedAndHolds() {
+async function refreshFeed() {
   const diet = els.filterDiet.value;
   const excluded = getSelectedExcludedAllergens();
   const filtered = hasActiveFilters();
@@ -334,28 +340,29 @@ async function refreshFeedAndHolds() {
     const listings = await apiFetch(`/listings?${params.toString()}`);
     state.listings = listings;
     els.feedLoading.classList.add("hidden");
-    renderFeedInPlace();
-    refreshStripSummary(listings.length);
+    renderClaimerFeedSections();
   } catch (err) {
     els.feedLoading.classList.add("hidden");
     showNotice(els.findFeedback, err.message, "error");
   }
+}
 
+async function refreshReservations() {
   const user = currentUser();
-  if (user && user.role === "claimer") {
-    try {
-      const claims = await apiFetch(`/claims?claimer_id=${user.id}`);
-      state.claims = claims;
-      renderClaimerHoldsInPlace();
-    } catch (err) {
-      showNotice(els.findFeedback, err.message, "error");
-    }
+  if (!user || user.role !== "claimer") return;
+  try {
+    const claims = await apiFetch(`/claims?claimer_id=${user.id}`);
+    state.claims = claims;
+    renderClaimerHoldsInPlace();
+  } catch (err) {
+    showNotice(els.reservationsFeedback, err.message, "error");
   }
 }
 
-function buildFoodCard(item, isClaimer, animateIndex) {
+function buildFoodCard(item, animateIndex, keyPrefix) {
   const card = document.createElement("article");
   card.className = "food-card";
+  card.dataset.listingKey = `${keyPrefix}-${item.id}`;
   card.dataset.listingId = String(item.id);
 
   if (!state.initialFeedRendered && animateIndex >= 0) {
@@ -411,14 +418,29 @@ function buildFoodCard(item, isClaimer, animateIndex) {
   const bar = document.createElement("div");
   bar.className = "reserve-bar";
 
+  const qtyInput = document.createElement("input");
+  qtyInput.type = "number";
+  qtyInput.min = "1";
+  qtyInput.max = String(item.remaining);
+  qtyInput.value = "1";
+  qtyInput.className = "input-control qty-input";
+  qtyInput.setAttribute("aria-label", `Quantity for ${item.food}`);
+
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "btn btn-primary";
+  btn.textContent = "Reserve food";
+  btn.addEventListener("click", () => handleReserve(item.id, Number(qtyInput.value), btn));
+
+  bar.append(qtyInput, btn);
   body.append(titleEl, meta, submeta, meter, bar);
   card.appendChild(body);
 
-  updateFoodCard(card, item, isClaimer);
+  updateFoodCard(card, item);
   return card;
 }
 
-function updateFoodCard(card, item, isClaimer) {
+function updateFoodCard(card, item) {
   const badge = card.querySelector(".expiry-badge");
   const titleEl = card.querySelector(".listing-food");
   const locEl = card.querySelector(".listing-loc");
@@ -427,7 +449,7 @@ function updateFoodCard(card, item, isClaimer) {
   const leftText = card.querySelector(".portions-left-text");
   const totalText = card.querySelector(".portions-total-text");
   const fillEl = card.querySelector(".portions-fill");
-  const bar = card.querySelector(".reserve-bar");
+  const qtyInput = card.querySelector(".qty-input");
 
   if (titleEl.textContent !== item.food) {
     titleEl.textContent = item.food;
@@ -439,13 +461,10 @@ function updateFoodCard(card, item, isClaimer) {
   badge.className = `expiry-badge${cd.urgent ? " badge-urgent" : ""}${cd.pulse ? " urgent-pulse" : ""}`;
 
   const locText = `Pickup: ${item.location}`;
-  if (locEl.textContent !== locText) {
-    locEl.textContent = locText;
-  }
+  if (locEl.textContent !== locText) locEl.textContent = locText;
+
   const untilText = `Good until ${formatIstShort(item.expires_at)}`;
-  if (untilEl.textContent !== untilText) {
-    untilEl.textContent = untilText;
-  }
+  if (untilEl.textContent !== untilText) untilEl.textContent = untilText;
 
   const allergenText = item.allergens_unknown
     ? "Allergens: unknown"
@@ -453,81 +472,31 @@ function updateFoodCard(card, item, isClaimer) {
     ? `Allergens: ${item.allergens.join(", ")}`
     : "Allergens: none";
   const subText = `${item.diet.toUpperCase()} | ${allergenText} | ${item.donor_name || "Donor"}`;
-  if (submeta.textContent !== subText) {
-    submeta.textContent = subText;
-  }
+  if (submeta.textContent !== subText) submeta.textContent = subText;
 
   const leftStr = `${item.remaining} left`;
   const totalStr = `of ${item.total} portions`;
   if (leftText.textContent !== leftStr) leftText.textContent = leftStr;
   if (totalText.textContent !== totalStr) totalText.textContent = totalStr;
+
   const pct = Math.max(4, Math.min(100, Math.round((item.remaining / item.total) * 100)));
   fillEl.style.width = `${pct}%`;
 
-  const currentMode = bar.dataset.mode || "";
-  const targetMode = isClaimer ? "claimer" : "donor";
-  if (currentMode !== targetMode) {
-    bar.innerHTML = "";
-    bar.dataset.mode = targetMode;
-    if (isClaimer) {
-      const qtyInput = document.createElement("input");
-      qtyInput.type = "number";
-      qtyInput.min = "1";
-      qtyInput.max = String(item.remaining);
-      qtyInput.value = "1";
-      qtyInput.className = "input-control qty-input";
-      qtyInput.setAttribute("aria-label", `Quantity for ${item.food}`);
-
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "btn btn-primary";
-      btn.textContent = "Reserve food";
-      btn.addEventListener("click", () => handleReserve(item.id, Number(qtyInput.value), btn));
-
-      bar.append(qtyInput, btn);
-    } else {
-      const note = document.createElement("span");
-      note.className = "muted-note";
-      note.textContent = "Switch to a claimer user to reserve portions.";
-      bar.appendChild(note);
-    }
-  } else if (isClaimer) {
-    const qtyInput = bar.querySelector(".qty-input");
-    if (qtyInput) {
-      qtyInput.max = String(item.remaining);
-      if (Number(qtyInput.value) > item.remaining) {
-        qtyInput.value = String(Math.max(1, item.remaining));
-      }
+  if (qtyInput) {
+    qtyInput.max = String(item.remaining);
+    if (Number(qtyInput.value) > item.remaining) {
+      qtyInput.value = String(Math.max(1, item.remaining));
     }
   }
 }
 
-function renderFeedInPlace() {
-  const user = currentUser();
-  const isClaimer = Boolean(user && user.role === "claimer");
-
-  if (state.listings.length === 0) {
-    els.feedList.innerHTML = "";
-    const filtered = hasActiveFilters();
-    els.feedEmptyTitle.textContent = filtered
-      ? "No meals match your filters"
-      : "No surplus food listed right now";
-    els.feedEmptyDesc.textContent = filtered
-      ? "Try clearing your diet or allergen filters to see all available food on campus."
-      : "Campus kitchens post surplus meals before closing. Check back shortly or post extra food.";
-    els.emptyResetBtn.classList.toggle("hidden", !filtered);
-    els.feedEmpty.classList.remove("hidden");
-    state.initialFeedRendered = true;
-    return;
-  }
-  els.feedEmpty.classList.add("hidden");
-
+function syncCardGrid(container, items, keyPrefix) {
   const existingById = new Map();
-  for (const child of Array.from(els.feedList.children)) {
+  for (const child of Array.from(container.children)) {
     existingById.set(Number(child.dataset.listingId), child);
   }
 
-  const activeIds = new Set(state.listings.map((item) => item.id));
+  const activeIds = new Set(items.map((item) => item.id));
   for (const [id, node] of existingById.entries()) {
     if (!activeIds.has(id)) {
       node.remove();
@@ -535,20 +504,59 @@ function renderFeedInPlace() {
     }
   }
 
-  state.listings.forEach((item, idx) => {
+  items.forEach((item, idx) => {
     let card = existingById.get(item.id);
     if (card) {
-      updateFoodCard(card, item, isClaimer);
+      updateFoodCard(card, item);
     } else {
-      card = buildFoodCard(item, isClaimer, idx);
+      card = buildFoodCard(item, idx, keyPrefix);
     }
 
-    const currentAtIdx = els.feedList.children[idx];
+    const currentAtIdx = container.children[idx];
     if (currentAtIdx !== card) {
-      els.feedList.insertBefore(card, currentAtIdx || null);
+      container.insertBefore(card, currentAtIdx || null);
     }
   });
+}
 
+function renderClaimerFeedSections() {
+  if (state.listings.length === 0) {
+    els.endingSoonList.innerHTML = "";
+    els.feedList.innerHTML = "";
+    els.endingSoonSection.classList.add("hidden");
+    els.allFoodSection.classList.add("hidden");
+
+    const filtered = hasActiveFilters();
+    els.feedEmptyTitle.textContent = filtered
+      ? "No meals match your filters"
+      : "No surplus food listed right now";
+    els.feedEmptyDesc.textContent = filtered
+      ? "Try clearing your diet or allergen filters to see all available food on campus."
+      : "Campus kitchens post surplus meals before closing. Check back shortly.";
+    els.emptyResetBtn.classList.toggle("hidden", !filtered);
+    els.feedEmpty.classList.remove("hidden");
+    state.initialFeedRendered = true;
+    return;
+  }
+
+  els.feedEmpty.classList.add("hidden");
+
+  // Ending soon: items expiring within 2 hours (fallback to top 2 soonest if all are > 2h)
+  const twoHoursMs = 2 * 60 * 60 * 1000;
+  let endingSoon = state.listings.filter(
+    (item) => new Date(item.expires_at).getTime() - Date.now() <= twoHoursMs
+  );
+  if (endingSoon.length === 0) {
+    endingSoon = state.listings.slice(0, Math.min(2, state.listings.length));
+  } else {
+    endingSoon = endingSoon.slice(0, 4);
+  }
+
+  els.endingSoonSection.classList.remove("hidden");
+  els.allFoodSection.classList.remove("hidden");
+
+  syncCardGrid(els.endingSoonList, endingSoon, "soon");
+  syncCardGrid(els.feedList, state.listings, "all");
   state.initialFeedRendered = true;
 }
 
@@ -593,8 +601,7 @@ function buildCouponCard(claim) {
   `;
 
   confirmBox.querySelector(".confirm-cancel-yes").addEventListener("click", async (e) => {
-    const yesBtn = e.currentTarget;
-    await handleCancelClaim(claim.id, yesBtn);
+    await handleCancelClaim(claim.id, e.currentTarget);
   });
 
   confirmBox.querySelector(".confirm-cancel-no").addEventListener("click", () => {
@@ -712,13 +719,13 @@ async function handleReserve(listingId, qty, btn) {
     });
     showNotice(
       els.findFeedback,
-      `Reserved ${claim.qty} portions. Pickup code: ${claim.pickup_code}. Collect before ${formatIstShort(claim.hold_until)}.`,
+      `Reserved ${claim.qty} portions. Pickup coupon: ${claim.pickup_code} (see My reservations).`,
       "success"
     );
-    await refreshFeedAndHolds();
+    await refreshFeed();
   } catch (err) {
     showNotice(els.findFeedback, err.message, "error");
-    await refreshFeedAndHolds();
+    await refreshFeed();
   } finally {
     btn.disabled = false;
   }
@@ -726,13 +733,10 @@ async function handleReserve(listingId, qty, btn) {
 
 async function handleCancelClaim(claimId, confirmBtn) {
   const user = currentUser();
-  if (!user || user.role !== "claimer") {
-    showNotice(els.findFeedback, "Select the claimer user first.", "error");
-    return;
-  }
+  if (!user || user.role !== "claimer") return;
 
   confirmBtn.disabled = true;
-  clearNotice(els.findFeedback);
+  clearNotice(els.reservationsFeedback);
   try {
     const cancelled = await apiFetch(`/claims/${claimId}/cancel`, {
       method: "POST",
@@ -741,27 +745,79 @@ async function handleCancelClaim(claimId, confirmBtn) {
     });
     state.confirmingCancelIds.delete(claimId);
     showNotice(
-      els.findFeedback,
+      els.reservationsFeedback,
       `Cancelled reservation for ${cancelled.qty} portions of ${cancelled.food}. Portions returned to the feed.`,
       "info"
     );
-    await refreshFeedAndHolds();
+    await refreshReservations();
   } catch (err) {
     state.confirmingCancelIds.delete(claimId);
-    showNotice(els.findFeedback, err.message, "error");
-    await refreshFeedAndHolds();
+    showNotice(els.reservationsFeedback, err.message, "error");
+    await refreshReservations();
   } finally {
     confirmBtn.disabled = false;
   }
 }
 
+async function refreshDonorDashboard() {
+  const user = currentUser();
+  if (!user || user.role !== "donor") return;
+
+  try {
+    const dash = await apiFetch(`/donors/${user.id}/dashboard`);
+    clearNotice(els.donorDashFeedback);
+    els.donorDashboardTitle.textContent = `${dash.donor_name} dashboard`;
+    animateNumber(els.donorStatOpen, dash.open_listings);
+    animateNumber(els.donorStatReserved, dash.portions_reserved);
+    animateNumber(els.donorStatCollected, dash.meals_collected);
+    animateNumber(els.donorStatReturned, dash.portions_returned);
+
+    els.donorListingsTbody.innerHTML = "";
+    if (!dash.listings || dash.listings.length === 0) {
+      els.donorListingsEmpty.classList.remove("hidden");
+      els.donorListingsTableWrap.classList.add("hidden");
+      return;
+    }
+
+    els.donorListingsEmpty.classList.add("hidden");
+    els.donorListingsTableWrap.classList.remove("hidden");
+
+    for (const item of dash.listings) {
+      const tr = document.createElement("tr");
+      const allergenText = item.allergens_unknown
+        ? "Unknown"
+        : item.allergens && item.allergens.length > 0
+        ? item.allergens.join(", ")
+        : "None";
+      const statusLabel =
+        item.status === "open" ? "Open" : item.status === "sold_out" ? "Sold out" : "Expired";
+
+      const cd = formatCountdown(item.expires_at);
+      const timeHtml =
+        item.status === "expired"
+          ? `Expired (${escapeHtml(formatIstShort(item.expires_at))})`
+          : `<span class="${cd.urgent ? "urgent-text" : ""}${cd.pulse ? " urgent-pulse" : ""}" data-expires-at="${escapeHtml(item.expires_at)}">${cd.text}</span> (${escapeHtml(formatIstShort(item.expires_at))})`;
+
+      tr.innerHTML = `
+        <td><strong>${escapeHtml(item.food)}</strong></td>
+        <td>${item.remaining} / ${item.total}</td>
+        <td>${escapeHtml(item.diet)}</td>
+        <td>${escapeHtml(item.location)}</td>
+        <td>${escapeHtml(allergenText)}</td>
+        <td><span class="status-tag status-${escapeHtml(item.status)}">${statusLabel}</span></td>
+        <td>${timeHtml}</td>
+      `;
+      els.donorListingsTbody.appendChild(tr);
+    }
+  } catch (err) {
+    showNotice(els.donorDashFeedback, err.message, "error");
+  }
+}
+
 async function refreshDonorClaims() {
   const user = currentUser();
-  if (!user || user.role !== "donor") {
-    els.donorClaimsList.innerHTML = "";
-    els.donorClaimsEmpty.classList.remove("hidden");
-    return;
-  }
+  if (!user || user.role !== "donor") return;
+
   try {
     const claims = await apiFetch(`/claims?donor_id=${user.id}`);
     state.donorClaims = claims;
@@ -786,7 +842,7 @@ async function refreshDonorClaims() {
           <span>Status: <strong>${escapeHtml(c.status)}</strong></span>
         </div>
         <div class="listing-submeta">
-          Claimer: ${escapeHtml(c.claimer_name)} ${holdHtml ? " | " + holdHtml : ""}
+          Claimer: ${escapeHtml(c.claimer_name)}${holdHtml ? " | " + holdHtml : ""}
         </div>
       `;
       els.donorClaimsList.appendChild(li);
@@ -799,7 +855,6 @@ async function refreshDonorClaims() {
 async function refreshStats() {
   try {
     const stats = await apiFetch("/stats");
-    state.statsCache = stats;
     els.statsLoading.classList.add("hidden");
     clearNotice(els.statsFeedback);
     animateNumber(els.statMealsSaved, stats.meals_saved);
@@ -835,15 +890,11 @@ async function refreshStats() {
 }
 
 function refreshActiveTab() {
-  if (state.activeTab === "find") {
-    return refreshFeedAndHolds();
-  }
-  if (state.activeTab === "donate") {
-    return refreshDonorClaims();
-  }
-  if (state.activeTab === "impact") {
-    return refreshStats();
-  }
+  if (state.activeTab === "find") return refreshFeed();
+  if (state.activeTab === "reservations") return refreshReservations();
+  if (state.activeTab === "impact") return refreshStats();
+  if (state.activeTab === "donor-dashboard") return refreshDonorDashboard();
+  if (state.activeTab === "donor-verify") return refreshDonorClaims();
   return Promise.resolve();
 }
 
@@ -896,8 +947,20 @@ els.tabBtns.forEach((btn) => {
   btn.addEventListener("click", () => switchTab(btn.dataset.tab));
 });
 
-els.stripDonateBtn.addEventListener("click", () => switchTab("donate"));
-els.emptyDonateBtn.addEventListener("click", () => switchTab("donate"));
+els.bannerCtaBtn.addEventListener("click", () => {
+  const user = currentUser();
+  if (user && user.role === "donor") {
+    switchTab("donor-post");
+  } else {
+    switchTab("find");
+  }
+  document.querySelector(".main-content").scrollIntoView({ behavior: REDUCED_MOTION.matches ? "auto" : "smooth" });
+});
+
+els.emptyReservationsBtn.addEventListener("click", () => switchTab("reservations"));
+els.emptyFindFoodBtn.addEventListener("click", () => switchTab("find"));
+els.donorGotoPostBtn.addEventListener("click", () => switchTab("donor-post"));
+els.donorEmptyPostBtn.addEventListener("click", () => switchTab("donor-post"));
 els.resetFiltersBtn.addEventListener("click", clearFilters);
 els.emptyResetBtn.addEventListener("click", clearFilters);
 
@@ -905,15 +968,17 @@ els.userSelect.addEventListener("change", () => {
   state.currentUserId = Number(els.userSelect.value);
   localStorage.setItem("secondserve_user_id", String(state.currentUserId));
   state.confirmingCancelIds.clear();
+  state.initialFeedRendered = false;
   clearNotice(els.findFeedback);
+  clearNotice(els.reservationsFeedback);
+  clearNotice(els.donorDashFeedback);
   clearNotice(els.postFeedback);
   clearNotice(els.verifyFeedback);
-  syncRoleUi();
-  refreshActiveTab();
+  syncRoleEnvironment(true);
 });
 
-els.filterDiet.addEventListener("change", refreshFeedAndHolds);
-els.allergenFilters.addEventListener("change", refreshFeedAndHolds);
+els.filterDiet.addEventListener("change", refreshFeed);
+els.allergenFilters.addEventListener("change", refreshFeed);
 
 els.postAllergensUnknown.addEventListener("change", () => {
   const unknown = els.postAllergensUnknown.checked;
@@ -976,10 +1041,7 @@ els.parseForm.addEventListener("submit", async (e) => {
 els.listingForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const user = currentUser();
-  if (!user || user.role !== "donor") {
-    showNotice(els.postFeedback, "Switch to a donor user first.", "error");
-    return;
-  }
+  if (!user || user.role !== "donor") return;
 
   const expiresVal = els.postExpires.value;
   if (!expiresVal) {
@@ -1024,21 +1086,17 @@ els.listingForm.addEventListener("submit", async (e) => {
     els.postAllergens.disabled = false;
     setDefaultExpiryInput();
     clearNotice(els.parseFeedback);
-    await refreshDonorClaims();
   } catch (err) {
     showNotice(els.postFeedback, err.message, "error");
   } finally {
-    syncRoleUi();
+    els.postListingBtn.disabled = false;
   }
 });
 
 els.verifyForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const user = currentUser();
-  if (!user || user.role !== "donor") {
-    showNotice(els.verifyFeedback, "Switch to a donor user first.", "error");
-    return;
-  }
+  if (!user || user.role !== "donor") return;
 
   const code = els.verifyCode.value.trim().toUpperCase();
   if (!code) return;
@@ -1061,7 +1119,7 @@ els.verifyForm.addEventListener("submit", async (e) => {
   } catch (err) {
     showNotice(els.verifyFeedback, err.message, "error");
   } finally {
-    syncRoleUi();
+    els.verifyBtn.disabled = false;
   }
 });
 
@@ -1124,7 +1182,6 @@ async function init() {
   setDefaultExpiryInput();
   try {
     await loadUsers();
-    await refreshActiveTab();
   } catch (err) {
     els.feedLoading.classList.add("hidden");
     showNotice(els.findFeedback, `Failed to load initial data: ${err.message}`, "error");

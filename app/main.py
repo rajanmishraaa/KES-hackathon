@@ -29,6 +29,8 @@ from app.schemas import (
     ClaimCreate,
     ClaimOut,
     ClaimVerify,
+    DonorDashboardOut,
+    DonorListingSummary,
     ListingCreate,
     ListingOut,
     ListingParseOut,
@@ -201,6 +203,28 @@ def get_listings(
         if exclude_allergens
         else set()
     )
+    if "nuts" in excluded or "nut" in excluded:
+        excluded.update(
+            {
+                "nuts",
+                "nut",
+                "cashew",
+                "cashews",
+                "almond",
+                "almonds",
+                "walnut",
+                "walnuts",
+                "pistachio",
+                "pistachios",
+                "pista",
+                "peanut",
+                "peanuts",
+                "hazelnut",
+                "hazelnuts",
+                "pecan",
+                "pecans",
+            }
+        )
 
     conn = get_connection()
     try:
@@ -480,6 +504,87 @@ def get_stats() -> StatsOut:
             meals_saved=meals_saved,
             meals_recovered_from_no_shows=meals_recovered,
             top_donors=top_donors,
+        )
+    finally:
+        conn.close()
+
+
+@app.get("/donors/{donor_id}/dashboard", response_model=DonorDashboardOut)
+def get_donor_dashboard(donor_id: int) -> DonorDashboardOut:
+    now = utc_now()
+    now_str = to_utc_str(now)
+    conn = get_connection()
+    try:
+        donor = conn.execute("SELECT id, name, role FROM users WHERE id = ?", (donor_id,)).fetchone()
+        if not donor:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Donor not found")
+        if donor["role"] != "donor":
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="User is not a donor")
+
+        with transaction(conn):
+            expire_holds(conn, now)
+
+        rows = conn.execute(
+            """
+            SELECT *
+            FROM listings
+            WHERE donor_id = ?
+            ORDER BY
+                CASE WHEN remaining > 0 AND expires_at > ? THEN 0 ELSE 1 END ASC,
+                expires_at ASC
+            """,
+            (donor_id, now_str),
+        ).fetchall()
+
+        listings_out: list[DonorListingSummary] = []
+        open_count = 0
+        for row in rows:
+            is_expired = row["expires_at"] <= now_str
+            if is_expired:
+                item_status = "expired"
+            elif row["remaining"] <= 0:
+                item_status = "sold_out"
+            else:
+                item_status = "open"
+                open_count += 1
+
+            decoded = decode_allergens(row["allergens"])
+            listings_out.append(
+                DonorListingSummary(
+                    id=row["id"],
+                    food=row["food"],
+                    total=row["total"],
+                    remaining=row["remaining"],
+                    diet=row["diet"],
+                    location=row["location"],
+                    allergens=decoded,
+                    allergens_unknown=(decoded is None),
+                    expires_at=to_ist_str(row["expires_at"]),
+                    status=item_status,
+                )
+            )
+
+        agg = conn.execute(
+            """
+            SELECT
+                COALESCE(SUM(CASE WHEN c.status = 'reserved' THEN c.qty ELSE 0 END), 0) AS reserved,
+                COALESCE(SUM(CASE WHEN c.status = 'collected' THEN c.qty ELSE 0 END), 0) AS collected,
+                COALESCE(SUM(CASE WHEN c.status IN ('expired', 'cancelled') THEN c.qty ELSE 0 END), 0) AS returned
+            FROM claims c
+            JOIN listings l ON l.id = c.listing_id
+            WHERE l.donor_id = ?
+            """,
+            (donor_id,),
+        ).fetchone()
+
+        return DonorDashboardOut(
+            donor_id=donor["id"],
+            donor_name=donor["name"],
+            open_listings=open_count,
+            portions_reserved=agg["reserved"],
+            meals_collected=agg["collected"],
+            portions_returned=agg["returned"],
+            listings=listings_out,
         )
     finally:
         conn.close()

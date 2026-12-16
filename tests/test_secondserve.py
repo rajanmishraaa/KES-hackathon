@@ -737,3 +737,112 @@ def test_legacy_db_migrates_to_support_cancelled_status(tmp_path):
         assert row["status"] == "cancelled"
     finally:
         conn2.close()
+
+
+def test_exclude_nuts_hides_nut_variants_and_peanuts(client):
+    nut_cases = [
+        ("Cashew Pulao", ["cashews"]),
+        ("Almond Kheer", ["almonds"]),
+        ("Walnut Brownie", ["walnuts"]),
+        ("Pistachio Barfi", ["pistachios"]),
+        ("Peanut Poha", ["peanuts"]),
+        ("Unknown Curry", None),
+    ]
+    for idx, (food, allergens) in enumerate(nut_cases):
+        r = client.post(
+            "/listings",
+            json={
+                "donor_id": 1,
+                "food": food,
+                "total": 5,
+                "diet": "veg",
+                "location": f"Hall {idx + 1}",
+                "allergens": allergens,
+                "allergens_unknown": allergens is None,
+                "expires_at": _future_iso(90),
+            },
+        )
+        assert r.status_code == 201
+
+    safe = client.post(
+        "/listings",
+        json={
+            "donor_id": 1,
+            "food": "Plain Idli",
+            "total": 5,
+            "diet": "veg",
+            "location": "Main Canteen",
+            "allergens": [],
+            "allergens_unknown": False,
+            "expires_at": _future_iso(90),
+        },
+    )
+    assert safe.status_code == 201
+
+    filtered = client.get("/listings", params={"exclude_allergens": "nuts"}).json()
+    assert [item["food"] for item in filtered] == ["Plain Idli"]
+
+
+def test_donor_dashboard_endpoint(client):
+    # Donor 1 creates 2 listings; Donor 2 creates 1 listing
+    l1 = client.post(
+        "/listings",
+        json={
+            "donor_id": 1,
+            "food": "Donor1 Thali",
+            "total": 6,
+            "diet": "veg",
+            "location": "Hall B",
+            "allergens": ["dairy"],
+            "expires_at": _future_iso(120),
+        },
+    ).json()
+    l2 = client.post(
+        "/listings",
+        json={
+            "donor_id": 1,
+            "food": "Donor1 Poha",
+            "total": 4,
+            "diet": "veg",
+            "location": "Hall A",
+            "allergens": [],
+            "expires_at": _future_iso(60),
+        },
+    ).json()
+    client.post(
+        "/listings",
+        json={
+            "donor_id": 2,
+            "food": "Donor2 Rice",
+            "total": 10,
+            "diet": "veg",
+            "location": "Hall C",
+            "allergens": [],
+            "expires_at": _future_iso(90),
+        },
+    )
+
+    # Reserve 2 on l1 (stays reserved), 4 on l2 (collect 4 -> l2 becomes sold_out), reserve & cancel 1 on l1
+    c_reserved = client.post("/claims", json={"listing_id": l1["id"], "claimer_id": 3, "qty": 2}).json()
+    c_cancel = client.post("/claims", json={"listing_id": l1["id"], "claimer_id": 4, "qty": 1}).json()
+    client.post(f"/claims/{c_cancel['id']}/cancel", json={"claimer_id": 4})
+
+    c_collect = client.post("/claims", json={"listing_id": l2["id"], "claimer_id": 3, "qty": 4}).json()
+    client.post("/claims/verify", json={"donor_id": 1, "pickup_code": c_collect["pickup_code"]})
+
+    dash = client.get("/donors/1/dashboard").json()
+    assert dash["donor_id"] == 1
+    assert dash["donor_name"] == "Donor One"
+    assert dash["open_listings"] == 1
+    assert dash["portions_reserved"] == 2
+    assert dash["meals_collected"] == 4
+    assert dash["portions_returned"] == 1
+    assert len(dash["listings"]) == 2
+    by_id = {item["id"]: item for item in dash["listings"]}
+    assert by_id[l1["id"]]["status"] == "open"
+    assert by_id[l2["id"]]["status"] == "sold_out"
+    assert c_reserved["status"] == "reserved"
+
+    # Non-donor and missing donor errors
+    assert client.get("/donors/3/dashboard").status_code == 400
+    assert client.get("/donors/999/dashboard").status_code == 404
