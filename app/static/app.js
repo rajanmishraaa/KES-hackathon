@@ -9,7 +9,14 @@ const state = {
   countdownTimer: null,
   expiryRefreshPending: false,
   chatHistory: [],
+  initialFeedRendered: false,
+  statsCache: {
+    meals_saved: 0,
+    meals_recovered_from_no_shows: 0,
+  },
 };
+
+const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 const els = {
   userSelect: document.getElementById("user-select"),
@@ -20,6 +27,10 @@ const els = {
     donate: document.getElementById("tab-donate"),
     impact: document.getElementById("tab-impact"),
   },
+  stripDonateBtn: document.getElementById("strip-donate-btn"),
+  stripMealsSaved: document.getElementById("strip-meals-saved"),
+  stripListingsOpen: document.getElementById("strip-listings-open"),
+  stripMealsRecovered: document.getElementById("strip-meals-recovered"),
   filterDiet: document.getElementById("filter-diet"),
   allergenFilters: document.getElementById("allergen-filters"),
   allergenUnknownNote: document.getElementById("allergen-unknown-note"),
@@ -88,19 +99,58 @@ function escapeHtml(text) {
   return div.innerHTML;
 }
 
+function matchFoodPhoto(foodName) {
+  const low = (foodName || "").toLowerCase();
+  if (low.includes("biryani") || low.includes("pulao")) {
+    return {
+      src: "/static/images/biryani.jpg",
+      alt: `Photo of ${foodName || "vegetable biryani"}`,
+    };
+  }
+  if (low.includes("paneer") || low.includes("naan") || low.includes("curry") || low.includes("masala")) {
+    return {
+      src: "/static/images/paneer-naan.jpg",
+      alt: `Photo of ${foodName || "paneer curry and naan"}`,
+    };
+  }
+  if (low.includes("sandwich") || low.includes("wrap") || low.includes("bread") || low.includes("bun")) {
+    return {
+      src: "/static/images/sandwiches.jpg",
+      alt: `Photo of ${foodName || "fresh vegetable sandwiches"}`,
+    };
+  }
+  if (low.includes("thali") || low.includes("meal tray") || low.includes("chapati") || low.includes("roti")) {
+    return {
+      src: "/static/images/thali.jpg",
+      alt: `Photo of ${foodName || "vegetarian thali meal"}`,
+    };
+  }
+  if (low.includes("chicken") || low.includes("rice bowl") || low.includes("egg")) {
+    return {
+      src: "/static/images/rice-bowl.jpg",
+      alt: `Photo of ${foodName || "rice bowl meal"}`,
+    };
+  }
+  return {
+    src: "/static/images/fallback.jpg",
+    alt: `Photo of ${foodName || "fresh surplus food"}`,
+  };
+}
+
 function formatIstShort(isoStr) {
   const dt = new Date(isoStr);
   if (Number.isNaN(dt.getTime())) return isoStr;
-  return dt.toLocaleTimeString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  }) + " IST";
+  return (
+    dt.toLocaleTimeString("en-IN", {
+      timeZone: "Asia/Kolkata",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    }) + " IST"
+  );
 }
 
 function toIstInputValue(dateObj) {
-  // Format a Date as YYYY-MM-DDTHH:MM in IST (+05:30)
   const istMs = dateObj.getTime() + 330 * 60 * 1000;
   const istDate = new Date(istMs);
   const pad = (n) => String(n).padStart(2, "0");
@@ -118,18 +168,19 @@ function setDefaultExpiryInput() {
 function formatCountdown(targetIso) {
   const diffSec = Math.floor((new Date(targetIso).getTime() - Date.now()) / 1000);
   if (diffSec <= 0) {
-    return { text: "Expired", urgent: true, expired: true };
+    return { text: "Expired", urgent: true, pulse: true, expired: true };
   }
   const hrs = Math.floor(diffSec / 3600);
   const mins = Math.floor((diffSec % 3600) / 60);
   const secs = diffSec % 60;
   const pad = (n) => String(n).padStart(2, "0");
   if (hrs > 0) {
-    return { text: `${hrs}h ${mins}m left`, urgent: false, expired: false };
+    return { text: `${hrs}h ${mins}m left`, urgent: false, pulse: false, expired: false };
   }
   return {
     text: `${pad(mins)}:${pad(secs)} left`,
     urgent: diffSec < 30 * 60,
+    pulse: diffSec < 120,
     expired: false,
   };
 }
@@ -137,7 +188,7 @@ function formatCountdown(targetIso) {
 function formatHoldCountdown(targetIso) {
   const diffSec = Math.floor((new Date(targetIso).getTime() - Date.now()) / 1000);
   if (diffSec <= 0) {
-    return { text: "Hold ended", urgent: true, expired: true };
+    return { text: "Hold ended", urgent: true, pulse: true, expired: true };
   }
   const mins = Math.floor(diffSec / 60);
   const secs = diffSec % 60;
@@ -145,8 +196,30 @@ function formatHoldCountdown(targetIso) {
   return {
     text: `Hold: ${pad(mins)}:${pad(secs)}`,
     urgent: diffSec < 120,
+    pulse: diffSec < 120,
     expired: false,
   };
+}
+
+function animateNumber(el, targetVal) {
+  const target = Number(targetVal) || 0;
+  const start = Number(el.dataset.value || el.textContent || 0);
+  el.dataset.value = String(target);
+  if (REDUCED_MOTION.matches || start === target) {
+    el.textContent = String(target);
+    return;
+  }
+  const duration = 300;
+  const startTime = performance.now();
+  function step(now) {
+    const t = Math.min(1, (now - startTime) / duration);
+    const val = Math.round(start + (target - start) * t);
+    el.textContent = String(val);
+    if (t < 1) {
+      requestAnimationFrame(step);
+    }
+  }
+  requestAnimationFrame(step);
 }
 
 async function apiFetch(url, options = {}) {
@@ -214,6 +287,20 @@ function getSelectedExcludedAllergens() {
   return Array.from(boxes).map((b) => b.value);
 }
 
+async function refreshStripSummary(openCount) {
+  if (typeof openCount === "number") {
+    els.stripListingsOpen.textContent = String(openCount);
+  }
+  try {
+    const stats = await apiFetch("/stats");
+    state.statsCache = stats;
+    els.stripMealsSaved.textContent = String(stats.meals_saved);
+    els.stripMealsRecovered.textContent = String(stats.meals_recovered_from_no_shows);
+  } catch {
+    // Keep last known strip values if stats call fails temporarily
+  }
+}
+
 async function refreshFeedAndHolds() {
   const diet = els.filterDiet.value;
   const excluded = getSelectedExcludedAllergens();
@@ -227,7 +314,8 @@ async function refreshFeedAndHolds() {
     const listings = await apiFetch(`/listings?${params.toString()}`);
     state.listings = listings;
     els.feedLoading.classList.add("hidden");
-    renderFeed();
+    renderFeedInPlace();
+    refreshStripSummary(listings.length);
   } catch (err) {
     els.feedLoading.classList.add("hidden");
     showNotice(els.findFeedback, err.message, "error");
@@ -238,53 +326,103 @@ async function refreshFeedAndHolds() {
     try {
       const claims = await apiFetch(`/claims?claimer_id=${user.id}`);
       state.claims = claims;
-      renderClaimerHolds();
+      renderClaimerHoldsInPlace();
     } catch (err) {
       showNotice(els.findFeedback, err.message, "error");
     }
   }
 }
 
-function renderFeed() {
-  const user = currentUser();
-  const isClaimer = user && user.role === "claimer";
+function buildFoodCard(item, isClaimer, animateIndex) {
+  const card = document.createElement("article");
+  card.className = "food-card";
+  card.dataset.listingId = String(item.id);
 
-  els.feedList.innerHTML = "";
-  if (state.listings.length === 0) {
-    els.feedEmpty.classList.remove("hidden");
-    return;
+  if (!state.initialFeedRendered && animateIndex >= 0) {
+    card.classList.add("card-enter");
+    card.style.animationDelay = `${Math.min(animateIndex * 45, 200)}ms`;
   }
-  els.feedEmpty.classList.add("hidden");
 
-  for (const item of state.listings) {
-    const li = document.createElement("li");
-    li.className = "listing-item";
+  const photo = matchFoodPhoto(item.food);
+  const img = document.createElement("img");
+  img.className = "card-photo";
+  img.src = photo.src;
+  img.alt = photo.alt;
+  img.loading = "lazy";
+  card.appendChild(img);
 
-    const cd = formatCountdown(item.expires_at);
-    const allergenText = item.allergens_unknown
-      ? "Allergens: unknown"
-      : item.allergens && item.allergens.length > 0
-      ? `Allergens: ${item.allergens.join(", ")}`
-      : "Allergens: none";
+  const body = document.createElement("div");
+  body.className = "card-body";
 
-    li.innerHTML = `
-      <div class="listing-top">
-        <span class="listing-food">${escapeHtml(item.food)}</span>
-        <span class="listing-portions">${item.remaining} of ${item.total} left</span>
-      </div>
-      <div class="listing-meta">
-        <span>Location: ${escapeHtml(item.location)}</span>
-        <span class="${cd.urgent ? "urgent-text" : ""}" data-expires-at="${escapeHtml(item.expires_at)}">
-          ${cd.text} (until ${escapeHtml(formatIstShort(item.expires_at))})
-        </span>
-      </div>
-      <div class="listing-submeta">
-        Diet: ${escapeHtml(item.diet)} | ${escapeHtml(allergenText)} | Posted by ${escapeHtml(item.donor_name || "Donor")}
-      </div>
-    `;
+  const top = document.createElement("div");
+  top.className = "listing-top";
+  const titleEl = document.createElement("span");
+  titleEl.className = "listing-food";
+  const portionsEl = document.createElement("span");
+  portionsEl.className = "listing-portions";
+  top.append(titleEl, portionsEl);
 
-    const bar = document.createElement("div");
-    bar.className = "reserve-bar";
+  const meta = document.createElement("div");
+  meta.className = "listing-meta";
+  const locEl = document.createElement("span");
+  locEl.className = "listing-loc";
+  const timeEl = document.createElement("span");
+  timeEl.className = "listing-time";
+  meta.append(locEl, timeEl);
+
+  const submeta = document.createElement("div");
+  submeta.className = "listing-submeta";
+
+  const bar = document.createElement("div");
+  bar.className = "reserve-bar";
+
+  body.append(top, meta, submeta, bar);
+  card.appendChild(body);
+
+  updateFoodCard(card, item, isClaimer);
+  return card;
+}
+
+function updateFoodCard(card, item, isClaimer) {
+  const titleEl = card.querySelector(".listing-food");
+  const portionsEl = card.querySelector(".listing-portions");
+  const locEl = card.querySelector(".listing-loc");
+  const timeEl = card.querySelector(".listing-time");
+  const submeta = card.querySelector(".listing-submeta");
+  const bar = card.querySelector(".reserve-bar");
+
+  if (titleEl.textContent !== item.food) {
+    titleEl.textContent = item.food;
+  }
+  const portionsText = `${item.remaining} of ${item.total} left`;
+  if (portionsEl.textContent !== portionsText) {
+    portionsEl.textContent = portionsText;
+  }
+  const locText = `Location: ${item.location}`;
+  if (locEl.textContent !== locText) {
+    locEl.textContent = locText;
+  }
+
+  const cd = formatCountdown(item.expires_at);
+  timeEl.setAttribute("data-expires-at", item.expires_at);
+  timeEl.textContent = `${cd.text} (until ${formatIstShort(item.expires_at)})`;
+  timeEl.className = `listing-time${cd.urgent ? " urgent-text" : ""}${cd.pulse ? " urgent-pulse" : ""}`;
+
+  const allergenText = item.allergens_unknown
+    ? "Allergens: unknown"
+    : item.allergens && item.allergens.length > 0
+    ? `Allergens: ${item.allergens.join(", ")}`
+    : "Allergens: none";
+  const subText = `Diet: ${item.diet} | ${allergenText} | ${item.donor_name || "Donor"}`;
+  if (submeta.textContent !== subText) {
+    submeta.textContent = subText;
+  }
+
+  const currentMode = bar.dataset.mode || "";
+  const targetMode = isClaimer ? "claimer" : "donor";
+  if (currentMode !== targetMode) {
+    bar.innerHTML = "";
+    bar.dataset.mode = targetMode;
     if (isClaimer) {
       const qtyInput = document.createElement("input");
       qtyInput.type = "number";
@@ -300,52 +438,153 @@ function renderFeed() {
       btn.textContent = "Reserve food";
       btn.addEventListener("click", () => handleReserve(item.id, Number(qtyInput.value), btn));
 
-      bar.appendChild(qtyInput);
-      bar.appendChild(btn);
+      bar.append(qtyInput, btn);
     } else {
       const note = document.createElement("span");
       note.className = "muted-note";
       note.textContent = "Switch to a claimer user to reserve portions.";
       bar.appendChild(note);
     }
-
-    li.appendChild(bar);
-    els.feedList.appendChild(li);
+  } else if (isClaimer) {
+    const qtyInput = bar.querySelector(".qty-input");
+    if (qtyInput) {
+      qtyInput.max = String(item.remaining);
+      if (Number(qtyInput.value) > item.remaining) {
+        qtyInput.value = String(Math.max(1, item.remaining));
+      }
+    }
   }
 }
 
-function renderClaimerHolds() {
-  els.holdsList.innerHTML = "";
+function renderFeedInPlace() {
+  const user = currentUser();
+  const isClaimer = Boolean(user && user.role === "claimer");
+
+  if (state.listings.length === 0) {
+    els.feedList.innerHTML = "";
+    els.feedEmpty.classList.remove("hidden");
+    state.initialFeedRendered = true;
+    return;
+  }
+  els.feedEmpty.classList.add("hidden");
+
+  const existingById = new Map();
+  for (const child of Array.from(els.feedList.children)) {
+    existingById.set(Number(child.dataset.listingId), child);
+  }
+
+  const activeIds = new Set(state.listings.map((item) => item.id));
+  for (const [id, node] of existingById.entries()) {
+    if (!activeIds.has(id)) {
+      node.remove();
+      existingById.delete(id);
+    }
+  }
+
+  state.listings.forEach((item, idx) => {
+    let card = existingById.get(item.id);
+    if (card) {
+      updateFoodCard(card, item, isClaimer);
+    } else {
+      card = buildFoodCard(item, isClaimer, idx);
+    }
+
+    const currentAtIdx = els.feedList.children[idx];
+    if (currentAtIdx !== card) {
+      els.feedList.insertBefore(card, currentAtIdx || null);
+    }
+  });
+
+  state.initialFeedRendered = true;
+}
+
+function buildTicketCard(claim) {
+  const card = document.createElement("div");
+  card.className = "ticket-card";
+  card.dataset.claimId = String(claim.id);
+
+  const top = document.createElement("div");
+  top.className = "ticket-top";
+
+  const title = document.createElement("span");
+  title.className = "listing-food";
+
+  const stub = document.createElement("div");
+  stub.className = "ticket-stub";
+  stub.innerHTML = `
+    <span class="ticket-stub-label">Pickup code</span>
+    <span class="ticket-stub-code">${escapeHtml(claim.pickup_code)}</span>
+  `;
+
+  top.append(title, stub);
+
+  const meta = document.createElement("div");
+  meta.className = "listing-meta";
+  const locEl = document.createElement("span");
+  const statusEl = document.createElement("span");
+  const holdEl = document.createElement("span");
+  meta.append(locEl, statusEl, holdEl);
+
+  card.append(top, meta);
+  updateTicketCard(card, claim);
+  return card;
+}
+
+function updateTicketCard(card, claim) {
+  const title = card.querySelector(".listing-food");
+  const metaSpans = card.querySelectorAll(".listing-meta > span");
+  const [locEl, statusEl, holdEl] = metaSpans;
+
+  title.textContent = `${claim.food} (${claim.qty} portions)`;
+  locEl.textContent = `Location: ${claim.location}`;
+  statusEl.textContent = `Status: ${claim.status}`;
+
+  if (claim.status === "reserved") {
+    const hc = formatHoldCountdown(claim.hold_until);
+    holdEl.setAttribute("data-hold-until", claim.hold_until);
+    holdEl.textContent = hc.text;
+    holdEl.className = `${hc.urgent ? "urgent-text" : ""}${hc.pulse ? " urgent-pulse" : ""}`;
+    holdEl.classList.remove("hidden");
+  } else {
+    holdEl.removeAttribute("data-hold-until");
+    holdEl.textContent = "";
+    holdEl.className = "hidden";
+  }
+}
+
+function renderClaimerHoldsInPlace() {
   if (state.claims.length === 0) {
+    els.holdsList.innerHTML = "";
     els.holdsEmpty.classList.remove("hidden");
     return;
   }
   els.holdsEmpty.classList.add("hidden");
 
-  for (const claim of state.claims) {
-    const li = document.createElement("li");
-    li.className = "listing-item";
-
-    let statusLine = `Status: ${claim.status}`;
-    let holdHtml = "";
-    if (claim.status === "reserved") {
-      const hc = formatHoldCountdown(claim.hold_until);
-      holdHtml = `<span class="${hc.urgent ? "urgent-text" : ""}" data-hold-until="${escapeHtml(claim.hold_until)}">${hc.text}</span>`;
-    }
-
-    li.innerHTML = `
-      <div class="listing-top">
-        <span class="listing-food">${escapeHtml(claim.food)} (${claim.qty} portions)</span>
-        <span class="code-badge">${escapeHtml(claim.pickup_code)}</span>
-      </div>
-      <div class="listing-meta">
-        <span>Location: ${escapeHtml(claim.location)}</span>
-        <span>${escapeHtml(statusLine)}</span>
-        ${holdHtml}
-      </div>
-    `;
-    els.holdsList.appendChild(li);
+  const existingById = new Map();
+  for (const child of Array.from(els.holdsList.children)) {
+    existingById.set(Number(child.dataset.claimId), child);
   }
+
+  const activeIds = new Set(state.claims.map((c) => c.id));
+  for (const [id, node] of existingById.entries()) {
+    if (!activeIds.has(id)) {
+      node.remove();
+      existingById.delete(id);
+    }
+  }
+
+  state.claims.forEach((claim, idx) => {
+    let card = existingById.get(claim.id);
+    if (card) {
+      updateTicketCard(card, claim);
+    } else {
+      card = buildTicketCard(claim);
+    }
+    const currentAtIdx = els.holdsList.children[idx];
+    if (currentAtIdx !== card) {
+      els.holdsList.insertBefore(card, currentAtIdx || null);
+    }
+  });
 }
 
 async function handleReserve(listingId, qty, btn) {
@@ -400,20 +639,19 @@ async function refreshDonorClaims() {
 
     for (const c of claims) {
       const li = document.createElement("li");
-      li.className = "listing-item";
+      li.className = "donor-claim-item";
       let holdHtml = "";
       if (c.status === "reserved") {
         const hc = formatHoldCountdown(c.hold_until);
-        holdHtml = `<span class="${hc.urgent ? "urgent-text" : ""}" data-hold-until="${escapeHtml(c.hold_until)}">${hc.text}</span>`;
+        holdHtml = `<span class="${hc.urgent ? "urgent-text" : ""}${hc.pulse ? " urgent-pulse" : ""}" data-hold-until="${escapeHtml(c.hold_until)}">${hc.text}</span>`;
       }
       li.innerHTML = `
         <div class="listing-top">
           <span class="listing-food">${escapeHtml(c.food)} - ${c.qty} portions</span>
           <span class="listing-submeta">Status: <strong>${escapeHtml(c.status)}</strong></span>
         </div>
-        <div class="listing-meta">
-          <span>Claimer: ${escapeHtml(c.claimer_name)}</span>
-          ${holdHtml}
+        <div class="listing-submeta">
+          Claimer: ${escapeHtml(c.claimer_name)} ${holdHtml ? " | " + holdHtml : ""}
         </div>
       `;
       els.donorClaimsList.appendChild(li);
@@ -426,10 +664,11 @@ async function refreshDonorClaims() {
 async function refreshStats() {
   try {
     const stats = await apiFetch("/stats");
+    state.statsCache = stats;
     els.statsLoading.classList.add("hidden");
     clearNotice(els.statsFeedback);
-    els.statMealsSaved.textContent = String(stats.meals_saved);
-    els.statMealsRecovered.textContent = String(stats.meals_recovered_from_no_shows);
+    animateNumber(els.statMealsSaved, stats.meals_saved);
+    animateNumber(els.statMealsRecovered, stats.meals_recovered_from_no_shows);
 
     els.topDonorsList.innerHTML = "";
     if (!stats.top_donors || stats.top_donors.length === 0) {
@@ -437,10 +676,22 @@ async function refreshStats() {
       return;
     }
     els.topDonorsEmpty.classList.add("hidden");
+
+    const maxMeals = Math.max(1, ...stats.top_donors.map((d) => d.meals_saved));
     for (const d of stats.top_donors) {
-      const li = document.createElement("li");
-      li.textContent = `${d.name} - ${d.meals_saved} meals saved`;
-      els.topDonorsList.appendChild(li);
+      const pct = d.meals_saved > 0 ? Math.max(4, Math.round((d.meals_saved / maxMeals) * 100)) : 0;
+      const row = document.createElement("div");
+      row.className = "bar-row";
+      row.innerHTML = `
+        <div class="bar-header">
+          <span class="bar-name">${escapeHtml(d.name)}</span>
+          <span class="bar-count">${d.meals_saved} meals saved</span>
+        </div>
+        <div class="bar-track" aria-hidden="true">
+          <div class="bar-fill" style="width: ${pct}%"></div>
+        </div>
+      `;
+      els.topDonorsList.appendChild(row);
     }
   } catch (err) {
     els.statsLoading.classList.add("hidden");
@@ -480,6 +731,7 @@ function tickCountdowns() {
     const cd = formatCountdown(iso);
     el.textContent = `${cd.text} (until ${formatIstShort(iso)})`;
     el.classList.toggle("urgent-text", cd.urgent);
+    el.classList.toggle("urgent-pulse", cd.pulse);
     if (cd.expired) expiredNow = true;
   });
   document.querySelectorAll("[data-hold-until]").forEach((el) => {
@@ -487,6 +739,7 @@ function tickCountdowns() {
     const hc = formatHoldCountdown(iso);
     el.textContent = hc.text;
     el.classList.toggle("urgent-text", hc.urgent);
+    el.classList.toggle("urgent-pulse", hc.pulse);
     if (hc.expired) expiredNow = true;
   });
 
@@ -503,6 +756,8 @@ function tickCountdowns() {
 els.tabBtns.forEach((btn) => {
   btn.addEventListener("click", () => switchTab(btn.dataset.tab));
 });
+
+els.stripDonateBtn.addEventListener("click", () => switchTab("donate"));
 
 els.userSelect.addEventListener("change", () => {
   state.currentUserId = Number(els.userSelect.value);

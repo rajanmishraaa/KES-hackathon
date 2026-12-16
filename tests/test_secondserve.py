@@ -45,6 +45,19 @@ def test_frontend_and_users_endpoint(client):
     assert home.status_code == 200
     assert "SecondServe" in home.text
 
+    for asset in [
+        "/static/styles.css",
+        "/static/app.js",
+        "/static/images/thali.jpg",
+        "/static/images/biryani.jpg",
+        "/static/images/paneer-naan.jpg",
+        "/static/images/sandwiches.jpg",
+        "/static/images/rice-bowl.jpg",
+        "/static/images/fallback.jpg",
+    ]:
+        res = client.get(asset)
+        assert res.status_code == 200
+
     users = client.get("/users").json()
     assert len(users) == 4
     assert sum(1 for u in users if u["role"] == "donor") == 2
