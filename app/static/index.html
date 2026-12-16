@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SecondServe - Campus Surplus Food Noticeboard</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand-block">
+        <h1 class="site-title">SecondServe</h1>
+        <p class="site-subtitle">Campus surplus food noticeboard</p>
+      </div>
+      <div class="user-switcher">
+        <label for="user-select" class="field-label">Active user</label>
+        <select id="user-select" class="input-control"></select>
+        <span id="user-role-note" class="role-note"></span>
+      </div>
+    </div>
+
+    <nav class="tab-bar" aria-label="Primary sections">
+      <div class="container tab-list">
+        <button type="button" class="tab-btn active" data-tab="find">Find food</button>
+        <button type="button" class="tab-btn" data-tab="donate">Donate food</button>
+        <button type="button" class="tab-btn" data-tab="impact">Impact</button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="container main-content">
+    <!-- FIND FOOD TAB -->
+    <section id="tab-find" class="tab-panel active">
+      <div class="panel-header">
+        <h2>Available food</h2>
+        <span id="feed-sync-note" class="muted-note">Updates every 5s</span>
+      </div>
+
+      <div class="card filter-box">
+        <div class="filter-row">
+          <div class="filter-field">
+            <label for="filter-diet" class="field-label">Diet</label>
+            <select id="filter-diet" class="input-control">
+              <option value="">All diets</option>
+              <option value="veg">Veg</option>
+              <option value="non-veg">Non-veg</option>
+              <option value="vegan">Vegan</option>
+            </select>
+          </div>
+          <div class="filter-field allergen-group">
+            <span class="field-label">Exclude allergens</span>
+            <div class="checkbox-row" id="allergen-filters">
+              <label class="check-item"><input type="checkbox" value="dairy" /> Dairy</label>
+              <label class="check-item"><input type="checkbox" value="gluten" /> Gluten</label>
+              <label class="check-item"><input type="checkbox" value="nuts" /> Nuts</label>
+              <label class="check-item"><input type="checkbox" value="peanuts" /> Peanuts</label>
+              <label class="check-item"><input type="checkbox" value="soy" /> Soy</label>
+              <label class="check-item"><input type="checkbox" value="eggs" /> Eggs</label>
+              <label class="check-item"><input type="checkbox" value="sesame" /> Sesame</label>
+            </div>
+            <p id="allergen-unknown-note" class="muted-note hidden">
+              Hiding listings with selected or unknown allergens.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div id="find-feedback" class="notice hidden" role="status"></div>
+      <div id="feed-loading" class="muted-note">Loading listings...</div>
+      <div id="feed-empty" class="card empty-state hidden">
+        No surplus food matches right now. Check back in a moment.
+      </div>
+      <ul id="feed-list" class="notice-list"></ul>
+
+      <div id="claimer-holds-section" class="holds-section hidden">
+        <h3>Your reservations</h3>
+        <div id="holds-empty" class="card empty-state hidden">
+          No active or recent reservations for this user.
+        </div>
+        <ul id="holds-list" class="notice-list"></ul>
+      </div>
+    </section>
+
+    <!-- DONATE FOOD TAB -->
+    <section id="tab-donate" class="tab-panel hidden">
+      <div id="donor-role-warning" class="notice notice-error hidden">
+        Switch "Active user" above to a donor to post listings or verify pickup codes.
+      </div>
+
+      <div class="card section-card">
+        <h2>Post surplus food</h2>
+        <form id="parse-form" class="stack-form">
+          <label for="donor-message" class="field-label">Quick message (optional AI extraction)</label>
+          <textarea
+            id="donor-message"
+            class="input-control textarea-control"
+            rows="2"
+            placeholder="Example: 40 veg thalis at Hall B, good till 4 pm"
+          ></textarea>
+          <div class="form-actions">
+            <button type="submit" id="parse-btn" class="btn btn-secondary">Extract details</button>
+            <span id="parse-status" class="muted-note"></span>
+          </div>
+        </form>
+
+        <div id="parse-feedback" class="notice hidden" role="status"></div>
+
+        <hr class="divider" />
+
+        <form id="listing-form" class="stack-form">
+          <div class="form-grid">
+            <div class="form-field">
+              <label for="post-food" class="field-label">Food item</label>
+              <input id="post-food" type="text" class="input-control" required placeholder="Veg thalis" />
+            </div>
+            <div class="form-field">
+              <label for="post-total" class="field-label">Portions</label>
+              <input id="post-total" type="number" class="input-control" min="1" required placeholder="20" />
+            </div>
+            <div class="form-field">
+              <label for="post-diet" class="field-label">Diet</label>
+              <select id="post-diet" class="input-control" required>
+                <option value="veg">Veg</option>
+                <option value="non-veg">Non-veg</option>
+                <option value="vegan">Vegan</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="post-location" class="field-label">Pickup location</label>
+              <input id="post-location" type="text" class="input-control" required placeholder="Hall B Canteen" />
+            </div>
+            <div class="form-field">
+              <label for="post-expires" class="field-label">Expires at (IST)</label>
+              <input id="post-expires" type="datetime-local" class="input-control" required />
+            </div>
+            <div class="form-field">
+              <label for="post-allergens" class="field-label">Allergens (comma-separated)</label>
+              <input id="post-allergens" type="text" class="input-control" placeholder="dairy, gluten" />
+              <label class="check-item inline-check">
+                <input id="post-allergens-unknown" type="checkbox" />
+                Allergens unknown
+              </label>
+            </div>
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" id="post-listing-btn" class="btn btn-primary">Post listing</button>
+          </div>
+          <div id="post-feedback" class="notice hidden" role="status"></div>
+        </form>
+      </div>
+
+      <div class="card section-card">
+        <h2>Verify pickup code</h2>
+        <form id="verify-form" class="verify-row">
+          <div class="verify-input-wrap">
+            <label for="verify-code" class="field-label">Pickup code</label>
+            <input
+              id="verify-code"
+              type="text"
+              class="input-control code-input"
+              required
+              placeholder="A1B2C3"
+              autocomplete="off"
+            />
+          </div>
+          <button type="submit" id="verify-btn" class="btn btn-primary">Verify code</button>
+        </form>
+        <div id="verify-feedback" class="notice hidden" role="status"></div>
+
+        <div class="donor-claims-wrap">
+          <h3>Recent claims on your listings</h3>
+          <div id="donor-claims-empty" class="muted-note hidden">No claims yet for this donor.</div>
+          <ul id="donor-claims-list" class="notice-list"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- IMPACT TAB -->
+    <section id="tab-impact" class="tab-panel hidden">
+      <div class="panel-header">
+        <h2>Impact summary</h2>
+        <span id="stats-sync-note" class="muted-note">Collected and recovered portions</span>
+      </div>
+
+      <div id="stats-feedback" class="notice hidden" role="status"></div>
+      <div id="stats-loading" class="muted-note">Loading stats...</div>
+
+      <div class="stats-grid">
+        <div class="card stat-card">
+          <div class="stat-label">Meals saved (collected)</div>
+          <div id="stat-meals-saved" class="stat-value">0</div>
+        </div>
+        <div class="card stat-card">
+          <div class="stat-label">Meals recovered from no-shows</div>
+          <div id="stat-meals-recovered" class="stat-value">0</div>
+        </div>
+      </div>
+
+      <div class="card section-card">
+        <h3>Top donors</h3>
+        <div id="top-donors-empty" class="muted-note hidden">No donors recorded yet.</div>
+        <ol id="top-donors-list" class="donor-ranking"></ol>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

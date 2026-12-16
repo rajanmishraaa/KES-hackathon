@@ -1,7 +1,11 @@
 from contextlib import asynccontextmanager
-import secrets
 from datetime import timedelta
+from pathlib import Path
+import secrets
+
 from fastapi import FastAPI, HTTPException, Query, status
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.db import (
     decode_allergens,
@@ -16,7 +20,21 @@ from app.db import (
     transaction,
     utc_now,
 )
-from app.schemas import ClaimCreate, ClaimOut, ClaimVerify, ListingCreate, ListingOut, StatsOut, TopDonor
+from app.parser import parse_donor_message
+from app.schemas import (
+    ClaimCreate,
+    ClaimOut,
+    ClaimVerify,
+    ListingCreate,
+    ListingOut,
+    ListingParseOut,
+    ListingParseRequest,
+    StatsOut,
+    TopDonor,
+    UserOut,
+)
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 @asynccontextmanager
@@ -27,22 +45,29 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="SecondServe API", version="1.0.0", lifespan=lifespan)
 
+if STATIC_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
 
 def _row_to_listing_out(row) -> ListingOut:
+    decoded = decode_allergens(row["allergens"])
     return ListingOut(
         id=row["id"],
         donor_id=row["donor_id"],
+        donor_name=row["donor_name"] if "donor_name" in row.keys() else "",
         food=row["food"],
         total=row["total"],
         remaining=row["remaining"],
         diet=row["diet"],
         location=row["location"],
-        allergens=decode_allergens(row["allergens"]),
+        allergens=decoded,
+        allergens_unknown=(decoded is None),
         expires_at=to_ist_str(row["expires_at"]),
     )
 
 
 def _row_to_claim_out(row) -> ClaimOut:
+    keys = row.keys()
     return ClaimOut(
         id=row["id"],
         listing_id=row["listing_id"],
@@ -52,11 +77,35 @@ def _row_to_claim_out(row) -> ClaimOut:
         status=row["status"],
         created_at=to_ist_str(row["created_at"]),
         hold_until=to_ist_str(row["hold_until"]),
+        food=row["food"] if "food" in keys else "",
+        location=row["location"] if "location" in keys else "",
+        claimer_name=row["claimer_name"] if "claimer_name" in keys else "",
+        donor_name=row["donor_name"] if "donor_name" in keys else "",
     )
 
 
 def _generate_pickup_code() -> str:
     return secrets.token_hex(3).upper()
+
+
+@app.get("/", include_in_schema=False)
+def serve_index():
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/users", response_model=list[UserOut])
+def get_users() -> list[UserOut]:
+    conn = get_connection()
+    try:
+        rows = conn.execute("SELECT id, name, role FROM users ORDER BY role DESC, id ASC").fetchall()
+        return [UserOut(id=r["id"], name=r["name"], role=r["role"]) for r in rows]
+    finally:
+        conn.close()
+
+
+@app.post("/listings/parse", response_model=ListingParseOut)
+def parse_listing(payload: ListingParseRequest) -> ListingParseOut:
+    return parse_donor_message(payload.text)
 
 
 @app.post("/listings", response_model=ListingOut, status_code=status.HTTP_201_CREATED)
@@ -74,7 +123,8 @@ def create_listing(payload: ListingCreate) -> ListingOut:
         if donor["role"] != "donor":
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="User is not a donor")
 
-        allergens_json = encode_allergens(payload.allergens)
+        allergens_to_store = None if (payload.allergens_unknown or payload.allergens is None) else payload.allergens
+        allergens_json = encode_allergens(allergens_to_store)
         with transaction(conn):
             cur = conn.execute(
                 """
@@ -86,7 +136,7 @@ def create_listing(payload: ListingCreate) -> ListingOut:
                     payload.food.strip(),
                     payload.total,
                     payload.total,
-                    payload.diet.strip(),
+                    payload.diet.strip().lower(),
                     payload.location.strip(),
                     allergens_json,
                     expires_utc_str,
@@ -94,7 +144,15 @@ def create_listing(payload: ListingCreate) -> ListingOut:
             )
             listing_id = cur.lastrowid
 
-        row = conn.execute("SELECT * FROM listings WHERE id = ?", (listing_id,)).fetchone()
+        row = conn.execute(
+            """
+            SELECT l.*, u.name AS donor_name
+            FROM listings l
+            JOIN users u ON u.id = l.donor_id
+            WHERE l.id = ?
+            """,
+            (listing_id,),
+        ).fetchone()
         return _row_to_listing_out(row)
     finally:
         conn.close()
@@ -105,7 +163,7 @@ def get_listings(
     diet: str | None = Query(default=None),
     exclude_allergens: str | None = Query(
         default=None,
-        description="Comma-separated allergens to exclude (e.g. nuts,dairy)",
+        description="Comma-separated allergens to exclude (e.g. nuts,dairy). Hides listings with unknown allergens.",
     ),
 ) -> list[ListingOut]:
     now = utc_now()
@@ -121,21 +179,69 @@ def get_listings(
         with transaction(conn):
             expire_holds(conn, now)
 
-        query = "SELECT * FROM listings WHERE remaining > 0 AND expires_at > ?"
+        query = """
+            SELECT l.*, u.name AS donor_name
+            FROM listings l
+            JOIN users u ON u.id = l.donor_id
+            WHERE l.remaining > 0 AND l.expires_at > ?
+        """
         params: list[object] = [now_str]
         if diet:
-            query += " AND LOWER(diet) = LOWER(?)"
+            query += " AND LOWER(l.diet) = LOWER(?)"
             params.append(diet.strip())
-        query += " ORDER BY expires_at ASC"
+        query += " ORDER BY l.expires_at ASC"
 
         rows = conn.execute(query, params).fetchall()
         results: list[ListingOut] = []
         for row in rows:
-            listing_allergens = set(decode_allergens(row["allergens"]))
-            if excluded and (listing_allergens & excluded):
-                continue
+            decoded = decode_allergens(row["allergens"])
+            if excluded:
+                # Hide listings whose allergens are unknown or match any excluded allergen
+                if decoded is None:
+                    continue
+                if set(decoded) & excluded:
+                    continue
             results.append(_row_to_listing_out(row))
         return results
+    finally:
+        conn.close()
+
+
+@app.get("/claims", response_model=list[ClaimOut])
+def get_claims(
+    claimer_id: int | None = Query(default=None),
+    donor_id: int | None = Query(default=None),
+) -> list[ClaimOut]:
+    now = utc_now()
+    conn = get_connection()
+    try:
+        with transaction(conn):
+            expire_holds(conn, now)
+
+        query = """
+            SELECT
+                c.*,
+                l.food AS food,
+                l.location AS location,
+                cu.name AS claimer_name,
+                du.name AS donor_name
+            FROM claims c
+            JOIN listings l ON l.id = c.listing_id
+            JOIN users cu ON cu.id = c.claimer_id
+            JOIN users du ON du.id = l.donor_id
+            WHERE 1=1
+        """
+        params: list[object] = []
+        if claimer_id is not None:
+            query += " AND c.claimer_id = ?"
+            params.append(claimer_id)
+        if donor_id is not None:
+            query += " AND l.donor_id = ?"
+            params.append(donor_id)
+        query += " ORDER BY c.id DESC"
+
+        rows = conn.execute(query, params).fetchall()
+        return [_row_to_claim_out(r) for r in rows]
     finally:
         conn.close()
 
@@ -199,7 +305,22 @@ def create_claim(payload: ClaimCreate) -> ClaimOut:
             )
             claim_id = cur.lastrowid
 
-        row = conn.execute("SELECT * FROM claims WHERE id = ?", (claim_id,)).fetchone()
+        row = conn.execute(
+            """
+            SELECT
+                c.*,
+                l.food AS food,
+                l.location AS location,
+                cu.name AS claimer_name,
+                du.name AS donor_name
+            FROM claims c
+            JOIN listings l ON l.id = c.listing_id
+            JOIN users cu ON cu.id = c.claimer_id
+            JOIN users du ON du.id = l.donor_id
+            WHERE c.id = ?
+            """,
+            (claim_id,),
+        ).fetchone()
         return _row_to_claim_out(row)
     finally:
         conn.close()
@@ -247,7 +368,22 @@ def verify_claim(payload: ClaimVerify) -> ClaimOut:
                     detail="Claim is no longer reserved",
                 )
 
-        updated = conn.execute("SELECT * FROM claims WHERE id = ?", (row["id"],)).fetchone()
+        updated = conn.execute(
+            """
+            SELECT
+                c.*,
+                l.food AS food,
+                l.location AS location,
+                cu.name AS claimer_name,
+                du.name AS donor_name
+            FROM claims c
+            JOIN listings l ON l.id = c.listing_id
+            JOIN users cu ON cu.id = c.claimer_id
+            JOIN users du ON du.id = l.donor_id
+            WHERE c.id = ?
+            """,
+            (row["id"],),
+        ).fetchone()
         return _row_to_claim_out(updated)
     finally:
         conn.close()

@@ -6,8 +6,13 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator
 
+from dotenv import load_dotenv
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT_DIR / ".env", override=False)
+
 IST = timezone(timedelta(hours=5, minutes=30), name="IST")
-DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "secondserve.db"
+DEFAULT_DB_PATH = ROOT_DIR / "secondserve.db"
 
 
 def get_db_path() -> str:
@@ -82,7 +87,7 @@ def init_db(db_path: str | None = None) -> None:
                 remaining INTEGER NOT NULL CHECK(remaining >= 0),
                 diet TEXT NOT NULL,
                 location TEXT NOT NULL,
-                allergens TEXT NOT NULL DEFAULT '[]',
+                allergens TEXT DEFAULT NULL,
                 expires_at TEXT NOT NULL
             );
 
@@ -106,7 +111,7 @@ def expire_holds(conn: sqlite3.Connection, now: datetime | None = None) -> int:
     """
     Transition all reserved claims whose hold_until <= now to 'expired'
     and restore their qty to the corresponding listing's remaining stock.
-    Must be called inside an active transaction (or starts one).
+    Must be called inside an active transaction.
     Returns total portions restored.
     """
     now_str = to_utc_str(now or utc_now())
@@ -142,11 +147,16 @@ def expire_holds(conn: sqlite3.Connection, now: datetime | None = None) -> int:
     return restored
 
 
-def decode_allergens(raw: str) -> list[str]:
-    if not raw:
+def decode_allergens(raw: str | None) -> list[str] | None:
+    """Return None when allergens are unknown, or a normalized list of strings."""
+    if raw is None:
+        return None
+    if raw == "":
         return []
     try:
         parsed = json.loads(raw)
+        if parsed is None:
+            return None
         if isinstance(parsed, list):
             return [str(a).strip().lower() for a in parsed if str(a).strip()]
     except json.JSONDecodeError:
@@ -154,6 +164,9 @@ def decode_allergens(raw: str) -> list[str]:
     return [a.strip().lower() for a in raw.split(",") if a.strip()]
 
 
-def encode_allergens(allergens: list[str]) -> str:
+def encode_allergens(allergens: list[str] | None) -> str | None:
+    """Return NULL when allergens are unknown, or JSON array string."""
+    if allergens is None:
+        return None
     cleaned = sorted({a.strip().lower() for a in allergens if a.strip()})
     return json.dumps(cleaned)

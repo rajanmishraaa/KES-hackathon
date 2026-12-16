@@ -3,6 +3,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -16,6 +17,7 @@ def client(tmp_path, monkeypatch):
     db_file = tmp_path / "test_secondserve.db"
     monkeypatch.setenv("SECONDSERVE_DB_PATH", str(db_file))
     monkeypatch.setenv("HOLD_SECONDS", "900")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     init_db(str(db_file))
 
     conn = get_connection(str(db_file))
@@ -36,7 +38,18 @@ def _future_iso(minutes: int) -> str:
     return (datetime.now(timezone.utc) + timedelta(minutes=minutes)).isoformat()
 
 
-def test_create_and_filter_listings_ist_display(client):
+def test_frontend_and_users_endpoint(client):
+    home = client.get("/")
+    assert home.status_code == 200
+    assert "SecondServe" in home.text
+
+    users = client.get("/users").json()
+    assert len(users) == 4
+    assert sum(1 for u in users if u["role"] == "donor") == 2
+    assert sum(1 for u in users if u["role"] == "claimer") == 2
+
+
+def test_create_and_filter_listings_ist_display_and_unknown_allergens(client):
     r1 = client.post(
         "/listings",
         json={
@@ -51,6 +64,7 @@ def test_create_and_filter_listings_ist_display(client):
     )
     assert r1.status_code == 201
     assert r1.json()["expires_at"].endswith("+05:30")
+    assert r1.json()["allergens_unknown"] is False
 
     r2 = client.post(
         "/listings",
@@ -66,15 +80,31 @@ def test_create_and_filter_listings_ist_display(client):
     )
     assert r2.status_code == 201
 
-    # Sorted by expiry ascending (Tofu Salad expires sooner)
+    r3 = client.post(
+        "/listings",
+        json={
+            "donor_id": 1,
+            "food": "Mystery Snack Box",
+            "total": 4,
+            "diet": "veg",
+            "location": "Hall C",
+            "allergens": None,
+            "allergens_unknown": True,
+            "expires_at": _future_iso(90),
+        },
+    )
+    assert r3.status_code == 201
+    assert r3.json()["allergens_unknown"] is True
+
+    # Sorted by expiry ascending: Tofu Salad (60m), Mystery Snack Box (90m), Veg Pulao (120m)
     feed = client.get("/listings").json()
-    assert [item["food"] for item in feed] == ["Tofu Salad", "Veg Pulao"]
+    assert [item["food"] for item in feed] == ["Tofu Salad", "Mystery Snack Box", "Veg Pulao"]
 
     # Filter by diet
     vegan_feed = client.get("/listings", params={"diet": "vegan"}).json()
     assert [item["food"] for item in vegan_feed] == ["Tofu Salad"]
 
-    # Exclude allergens
+    # Exclude allergens hides matching allergens AND unknown allergens
     no_peanuts = client.get("/listings", params={"exclude_allergens": "peanuts"}).json()
     assert [item["food"] for item in no_peanuts] == ["Veg Pulao"]
 
@@ -110,6 +140,11 @@ def test_claim_rejects_invalid_qty_and_verify_rules(client):
     assert claim["status"] == "reserved"
     assert claim["created_at"].endswith("+05:30")
     assert claim["hold_until"].endswith("+05:30")
+
+    # Claimer can list their claims
+    claimer_claims = client.get("/claims", params={"claimer_id": 3}).json()
+    assert len(claimer_claims) == 1
+    assert claimer_claims[0]["pickup_code"] == claim["pickup_code"]
 
     # Wrong donor cannot verify
     wrong_donor = client.post(
@@ -221,6 +256,96 @@ def test_expired_hold_restores_stock_once(client, monkeypatch):
 
     feed_again = client.get("/listings").json()
     assert feed_again[0]["remaining"] == 5
+
+
+def test_ai_parser_fallback_and_gemini_path(client, monkeypatch):
+    # 1. No API key -> regex fallback extracts structured fields
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    r_no_key = client.post(
+        "/listings/parse",
+        json={"text": "40 veg thalis at Hall B, good till 4 pm"},
+    )
+    assert r_no_key.status_code == 200
+    data = r_no_key.json()
+    assert data["source"] == "regex_fallback"
+    assert data["total"] == 40
+    assert data["diet"] == "veg"
+    assert data["location"] == "Hall B"
+    assert "thalis" in data["food"].lower()
+    assert data["expires_at"] is not None
+
+    # 2. Unstructured text with no key -> empty_fallback
+    r_empty = client.post("/listings/parse", json={"text": "???"})
+    assert r_empty.status_code == 200
+    assert r_empty.json()["source"] == "empty_fallback"
+
+    # 3. Gemini timeout -> falls back gracefully
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-key")
+
+    def raise_timeout(*args, **kwargs):
+        raise httpx.ReadTimeout("timed out")
+
+    monkeypatch.setattr(httpx, "post", raise_timeout)
+    r_timeout = client.post(
+        "/listings/parse",
+        json={"text": "20 vegan paneer wraps at Main Canteen till 6 pm"},
+    )
+    assert r_timeout.status_code == 200
+    assert r_timeout.json()["source"] == "regex_fallback"
+    assert r_timeout.json()["total"] == 20
+
+    # 4. Gemini bad JSON -> falls back gracefully
+    class BadResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"candidates": [{"content": {"parts": [{"text": "not-json"}]}}]}
+
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: BadResp())
+    r_bad = client.post(
+        "/listings/parse",
+        json={"text": "15 veg samosas at Audi Foyer till 5 pm"},
+    )
+    assert r_bad.status_code == 200
+    assert r_bad.json()["source"] == "regex_fallback"
+    assert "gluten" in (r_bad.json()["allergens"] or [])
+
+    # 5. Valid Gemini response -> source == "gemini"
+    class GoodResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": (
+                                        '{"food": "Veg Thalis", "total": 40, "diet": "veg", '
+                                        '"location": "Hall B", "expires_at": "2099-12-16T16:00:00+05:30", '
+                                        '"allergens": ["dairy", "gluten"]}'
+                                    )
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: GoodResp())
+    r_ok = client.post(
+        "/listings/parse",
+        json={"text": "40 veg thalis at Hall B, good till 4 pm"},
+    )
+    assert r_ok.status_code == 200
+    ok_data = r_ok.json()
+    assert ok_data["source"] == "gemini"
+    assert ok_data["food"] == "Veg Thalis"
+    assert ok_data["total"] == 40
+    assert ok_data["allergens"] == ["dairy", "gluten"]
 
 
 def test_seed_creates_expected_records(tmp_path):
