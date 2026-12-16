@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
 import secrets
+import sqlite3
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
@@ -32,10 +33,14 @@ from app.schemas import (
     ClaimVerify,
     DonorDashboardOut,
     DonorListingSummary,
+    DonorProfileOut,
+    FeedbackCreate,
+    FeedbackOut,
     ListingCreate,
     ListingOut,
     ListingParseOut,
     ListingParseRequest,
+    RecentDonorComment,
     StatsOut,
     TopDonor,
     UserOut,
@@ -77,6 +82,7 @@ def _row_to_listing_out(row) -> ListingOut:
 
 def _row_to_claim_out(row) -> ClaimOut:
     keys = row.keys()
+    feedback_created = row["feedback_created_at"] if "feedback_created_at" in keys else None
     return ClaimOut(
         id=row["id"],
         listing_id=row["listing_id"],
@@ -89,7 +95,11 @@ def _row_to_claim_out(row) -> ClaimOut:
         food=row["food"] if "food" in keys else "",
         location=row["location"] if "location" in keys else "",
         claimer_name=row["claimer_name"] if "claimer_name" in keys else "",
+        donor_id=row["donor_id"] if "donor_id" in keys else None,
         donor_name=row["donor_name"] if "donor_name" in keys else "",
+        feedback_rating=row["feedback_rating"] if "feedback_rating" in keys else None,
+        feedback_comment=row["feedback_comment"] if "feedback_comment" in keys else None,
+        feedback_created_at=to_ist_str(feedback_created) if feedback_created else None,
     )
 
 
@@ -104,12 +114,17 @@ def _fetch_claim_row(conn, claim_id: int):
             c.*,
             l.food AS food,
             l.location AS location,
+            l.donor_id AS donor_id,
             cu.name AS claimer_name,
-            du.name AS donor_name
+            du.name AS donor_name,
+            f.rating AS feedback_rating,
+            f.comment AS feedback_comment,
+            f.created_at AS feedback_created_at
         FROM claims c
         JOIN listings l ON l.id = c.listing_id
         JOIN users cu ON cu.id = c.claimer_id
         JOIN users du ON du.id = l.donor_id
+        LEFT JOIN feedback f ON f.claim_id = c.id
         WHERE c.id = ?
         """,
         (claim_id,),
@@ -263,8 +278,13 @@ def get_listings(
         """
         params: list[object] = [now_str]
         if diet:
-            query += " AND LOWER(l.diet) = LOWER(?)"
-            params.append(diet.strip())
+            cleaned_diet = diet.strip().lower()
+            if cleaned_diet == "veg":
+                # Vegan dishes qualify as veg in the Veg toggle filter
+                query += " AND LOWER(l.diet) IN ('veg', 'vegan')"
+            else:
+                query += " AND LOWER(l.diet) = LOWER(?)"
+                params.append(cleaned_diet)
         query += " ORDER BY l.expires_at ASC"
 
         rows = conn.execute(query, params).fetchall()
@@ -299,12 +319,17 @@ def get_claims(
                 c.*,
                 l.food AS food,
                 l.location AS location,
+                l.donor_id AS donor_id,
                 cu.name AS claimer_name,
-                du.name AS donor_name
+                du.name AS donor_name,
+                f.rating AS feedback_rating,
+                f.comment AS feedback_comment,
+                f.created_at AS feedback_created_at
             FROM claims c
             JOIN listings l ON l.id = c.listing_id
             JOIN users cu ON cu.id = c.claimer_id
             JOIN users du ON du.id = l.donor_id
+            LEFT JOIN feedback f ON f.claim_id = c.id
             WHERE 1=1
         """
         params: list[object] = []
@@ -489,6 +514,85 @@ def cancel_claim(claim_id: int, payload: ClaimCancel) -> ClaimOut:
         conn.close()
 
 
+@app.post("/claims/{claim_id}/feedback", response_model=FeedbackOut, status_code=status.HTTP_201_CREATED)
+def submit_claim_feedback(claim_id: int, payload: FeedbackCreate) -> FeedbackOut:
+    now = utc_now()
+    now_str = to_utc_str(now)
+    cleaned_comment = payload.comment.strip() if payload.comment else ""
+    stored_comment = cleaned_comment or None
+
+    conn = get_connection()
+    try:
+        with transaction(conn):
+            expire_holds(conn, now)
+
+            claim_row = conn.execute(
+                """
+                SELECT c.id, c.listing_id, c.claimer_id, c.status, l.donor_id
+                FROM claims c
+                JOIN listings l ON l.id = c.listing_id
+                WHERE c.id = ?
+                """,
+                (claim_id,),
+            ).fetchone()
+            if not claim_row:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reservation not found")
+            if claim_row["claimer_id"] != payload.claimer_id:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Only the claimer who collected this reservation can rate it",
+                )
+            if claim_row["status"] != "collected":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Feedback is only allowed after collection (current status: '{claim_row['status']}')",
+                )
+
+            existing = conn.execute("SELECT id FROM feedback WHERE claim_id = ?", (claim_id,)).fetchone()
+            if existing:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Feedback has already been submitted for this reservation",
+                )
+
+            try:
+                cur = conn.execute(
+                    """
+                    INSERT INTO feedback (claim_id, listing_id, donor_id, claimer_id, rating, comment, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        claim_id,
+                        claim_row["listing_id"],
+                        claim_row["donor_id"],
+                        payload.claimer_id,
+                        payload.rating,
+                        stored_comment,
+                        now_str,
+                    ),
+                )
+            except sqlite3.IntegrityError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Feedback has already been submitted for this reservation",
+                ) from exc
+
+            fb_id = cur.lastrowid
+
+        row = conn.execute("SELECT * FROM feedback WHERE id = ?", (fb_id,)).fetchone()
+        return FeedbackOut(
+            id=row["id"],
+            claim_id=row["claim_id"],
+            listing_id=row["listing_id"],
+            donor_id=row["donor_id"],
+            rating=row["rating"],
+            comment=row["comment"],
+            created_at=to_ist_str(row["created_at"]),
+        )
+    finally:
+        conn.close()
+
+
 @app.get("/stats", response_model=StatsOut)
 def get_stats() -> StatsOut:
     now = utc_now()
@@ -529,6 +633,95 @@ def get_stats() -> StatsOut:
             meals_recovered_from_no_shows=meals_recovered,
             top_donors=top_donors,
         )
+    finally:
+        conn.close()
+
+
+def _build_donor_profile(conn, donor_id: int, donor_name: str) -> DonorProfileOut:
+    """Aggregate public donor stats and recent comments without exposing claimer or code details."""
+    listing_agg = conn.execute(
+        """
+        SELECT
+            COUNT(*) AS listings_posted,
+            COALESCE(SUM(total), 0) AS meals_listed
+        FROM listings
+        WHERE donor_id = ?
+        """,
+        (donor_id,),
+    ).fetchone()
+
+    meals_given = conn.execute(
+        """
+        SELECT COALESCE(SUM(CASE WHEN c.status = 'collected' THEN c.qty ELSE 0 END), 0) AS meals_given
+        FROM claims c
+        JOIN listings l ON l.id = c.listing_id
+        WHERE l.donor_id = ?
+        """,
+        (donor_id,),
+    ).fetchone()["meals_given"]
+
+    rating_agg = conn.execute(
+        """
+        SELECT
+            COUNT(*) AS rating_count,
+            AVG(rating) AS avg_rating
+        FROM feedback
+        WHERE donor_id = ?
+        """,
+        (donor_id,),
+    ).fetchone()
+
+    rating_count = rating_agg["rating_count"]
+    avg_rating = round(float(rating_agg["avg_rating"]), 1) if rating_count > 0 and rating_agg["avg_rating"] is not None else None
+
+    comment_rows = conn.execute(
+        """
+        SELECT f.id, l.food, f.rating, f.comment, f.created_at
+        FROM feedback f
+        JOIN listings l ON l.id = f.listing_id
+        WHERE f.donor_id = ? AND f.comment IS NOT NULL AND TRIM(f.comment) != ''
+        ORDER BY f.id DESC
+        LIMIT 10
+        """,
+        (donor_id,),
+    ).fetchall()
+
+    return DonorProfileOut(
+        donor_id=donor_id,
+        donor_name=donor_name,
+        listings_posted=listing_agg["listings_posted"],
+        meals_listed=listing_agg["meals_listed"],
+        meals_given=meals_given,
+        average_rating=avg_rating,
+        rating_count=rating_count,
+        recent_comments=[
+            RecentDonorComment(
+                id=r["id"],
+                food=r["food"],
+                rating=r["rating"],
+                comment=r["comment"],
+                created_at=to_ist_str(r["created_at"]),
+            )
+            for r in comment_rows
+        ],
+    )
+
+
+@app.get("/donors/{donor_id}/profile", response_model=DonorProfileOut)
+def get_donor_profile(donor_id: int) -> DonorProfileOut:
+    now = utc_now()
+    conn = get_connection()
+    try:
+        donor = conn.execute("SELECT id, name, role FROM users WHERE id = ?", (donor_id,)).fetchone()
+        if not donor:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Donor not found")
+        if donor["role"] != "donor":
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="User is not a donor")
+
+        with transaction(conn):
+            expire_holds(conn, now)
+
+        return _build_donor_profile(conn, donor["id"], donor["name"])
     finally:
         conn.close()
 
@@ -610,6 +803,7 @@ def get_donor_dashboard(donor_id: int) -> DonorDashboardOut:
             meals_collected=agg["collected"],
             portions_returned=agg["returned"],
             listings=listings_out,
+            profile=_build_donor_profile(conn, donor["id"], donor["name"]),
         )
     finally:
         conn.close()

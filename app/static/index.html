@@ -101,15 +101,6 @@
           <div class="card filter-box">
             <h2 class="sidebar-title">Filters</h2>
             <div class="filter-row">
-              <div class="filter-field">
-                <label for="filter-diet" class="field-label">Diet preference</label>
-                <select id="filter-diet" class="input-control">
-                  <option value="">All diets</option>
-                  <option value="veg">Veg</option>
-                  <option value="non-veg">Non-veg</option>
-                  <option value="vegan">Vegan</option>
-                </select>
-              </div>
               <div class="filter-field allergen-group">
                 <span class="field-label">Exclude allergens</span>
                 <div class="checkbox-col" id="allergen-filters">
@@ -132,6 +123,51 @@
         </aside>
 
         <div class="feed-main">
+          <div class="card diet-switch-bar" role="group" aria-label="Veg and Non-veg switches">
+            <div class="diet-switches-group">
+              <label class="diet-switch-pill diet-switch-veg" for="switch-veg">
+                <span class="diet-mark diet-mark-veg" aria-hidden="true">
+                  <svg viewBox="0 0 18 18" width="16" height="16" focusable="false">
+                    <rect x="1.5" y="1.5" width="15" height="15" rx="3" fill="#ffffff" stroke="#15803d" stroke-width="2" />
+                    <circle cx="9" cy="9" r="4" fill="#15803d" />
+                  </svg>
+                </span>
+                <span class="diet-switch-label">Veg</span>
+                <input
+                  id="switch-veg"
+                  type="checkbox"
+                  role="switch"
+                  class="diet-switch-input"
+                  aria-label="Show only Veg (includes Vegan)"
+                />
+                <span class="diet-switch-track" aria-hidden="true">
+                  <span class="diet-switch-thumb"></span>
+                </span>
+              </label>
+
+              <label class="diet-switch-pill diet-switch-nonveg" for="switch-nonveg">
+                <span class="diet-mark diet-mark-nonveg" aria-hidden="true">
+                  <svg viewBox="0 0 18 18" width="16" height="16" focusable="false">
+                    <rect x="1.5" y="1.5" width="15" height="15" rx="3" fill="#ffffff" stroke="#991b1b" stroke-width="2" />
+                    <polygon points="9,4.2 13.6,13 4.4,13" fill="#991b1b" />
+                  </svg>
+                </span>
+                <span class="diet-switch-label">Non-veg</span>
+                <input
+                  id="switch-nonveg"
+                  type="checkbox"
+                  role="switch"
+                  class="diet-switch-input"
+                  aria-label="Show only Non-veg"
+                />
+                <span class="diet-switch-track" aria-hidden="true">
+                  <span class="diet-switch-thumb"></span>
+                </span>
+              </label>
+            </div>
+            <span id="diet-switch-hint" class="muted-note diet-switch-hint">Veg includes vegan. Both off shows all food.</span>
+          </div>
+
           <div id="find-feedback" class="notice hidden" role="status"></div>
 
           <!-- Skeleton Loading Cards -->
@@ -220,7 +256,7 @@
       <div class="panel-header">
         <div>
           <h2 class="section-heading">My reservations</h2>
-          <span class="muted-note">Show your coupon at pickup, or cancel before the hold expires</span>
+          <span class="muted-note">Show your coupon at pickup, cancel before the hold expires, or rate collected food</span>
         </div>
       </div>
       <div id="reservations-feedback" class="notice hidden" role="status"></div>
@@ -319,6 +355,42 @@
         <div class="card stat-card">
           <div class="stat-label">Portions returned</div>
           <div id="donor-stat-returned" class="stat-value">0</div>
+        </div>
+      </div>
+
+      <div id="donor-profile-panel" class="card section-card reveal-on-scroll">
+        <div class="panel-header">
+          <div>
+            <h3 class="section-subheading">Your public donor profile &amp; ratings</h3>
+            <span class="muted-note">Visible to claimers when they click your name</span>
+          </div>
+        </div>
+        <div class="profile-metrics-grid">
+          <div class="profile-metric">
+            <span class="profile-metric-label">Listings posted</span>
+            <strong id="donor-prof-listings" class="profile-metric-value">0</strong>
+          </div>
+          <div class="profile-metric">
+            <span class="profile-metric-label">Meals listed</span>
+            <strong id="donor-prof-listed" class="profile-metric-value">0</strong>
+          </div>
+          <div class="profile-metric">
+            <span class="profile-metric-label">Meals given (collected)</span>
+            <strong id="donor-prof-given" class="profile-metric-value">0</strong>
+          </div>
+          <div class="profile-metric">
+            <span class="profile-metric-label">Average rating</span>
+            <strong id="donor-prof-rating" class="profile-metric-value">No ratings</strong>
+          </div>
+          <div class="profile-metric">
+            <span class="profile-metric-label">Rating count</span>
+            <strong id="donor-prof-count" class="profile-metric-value">0</strong>
+          </div>
+        </div>
+        <div class="profile-comments-block">
+          <h4 class="comments-heading">Recent feedback comments</h4>
+          <p id="donor-prof-comments-empty" class="muted-note">No feedback comments yet.</p>
+          <ul id="donor-prof-comments-list" class="comments-list"></ul>
         </div>
       </div>
 
@@ -481,6 +553,51 @@
       <span>All times displayed in IST (+05:30) | Illustrative food photography</span>
     </div>
   </footer>
+
+  <div id="donor-profile-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-donor-name">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <span class="modal-eyebrow">Donor profile</span>
+          <h2 id="modal-donor-name" class="modal-title">Donor</h2>
+        </div>
+        <button type="button" id="donor-profile-close" class="btn btn-secondary btn-small" aria-label="Close donor profile">
+          Close
+        </button>
+      </div>
+      <div id="modal-donor-feedback" class="notice hidden" role="status"></div>
+      <div id="modal-donor-loading" class="muted-note hidden">Loading donor profile...</div>
+      <div id="modal-donor-body">
+        <div class="profile-metrics-grid">
+          <div class="profile-metric">
+            <span class="profile-metric-label">Listings posted</span>
+            <strong id="modal-prof-listings" class="profile-metric-value">0</strong>
+          </div>
+          <div class="profile-metric">
+            <span class="profile-metric-label">Meals listed</span>
+            <strong id="modal-prof-listed" class="profile-metric-value">0</strong>
+          </div>
+          <div class="profile-metric">
+            <span class="profile-metric-label">Meals given (collected)</span>
+            <strong id="modal-prof-given" class="profile-metric-value">0</strong>
+          </div>
+          <div class="profile-metric">
+            <span class="profile-metric-label">Average rating</span>
+            <strong id="modal-prof-rating" class="profile-metric-value">No ratings</strong>
+          </div>
+          <div class="profile-metric">
+            <span class="profile-metric-label">Rating count</span>
+            <strong id="modal-prof-count" class="profile-metric-value">0</strong>
+          </div>
+        </div>
+        <div class="profile-comments-block">
+          <h3 class="comments-heading">Recent feedback comments</h3>
+          <p id="modal-prof-comments-empty" class="muted-note">No feedback comments yet.</p>
+          <ul id="modal-prof-comments-list" class="comments-list"></ul>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <div id="chat-widget" class="chat-widget">
     <div id="chat-panel" class="chat-panel hidden" role="dialog" aria-label="SecondServe assistant">

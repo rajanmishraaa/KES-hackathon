@@ -1141,6 +1141,7 @@ function makeEl(tag = "div") {
     getAttribute(k) { return this.attributes[k] ?? null; },
     removeAttribute(k) { delete this.attributes[k]; },
     addEventListener() {},
+    focus() {},
     appendChild(child) { this.children.push(child); return child; },
     append(...kids) { kids.forEach((k) => this.appendChild(k)); },
     insertBefore(node, ref) { this.children.push(node); return node; },
@@ -1193,6 +1194,7 @@ function makeEl(tag = "div") {
 const sandbox = {
   console,
   URL,
+  URLSearchParams,
   localStorage: { getItem: () => null, setItem: () => {} },
   fetch: async () => ({ ok: true, headers: { get: () => "application/json" }, json: async () => [] }),
   setInterval: () => 1,
@@ -1211,6 +1213,7 @@ const sandbox = {
     getElementById: () => makeEl(),
     querySelector: () => makeEl(),
     querySelectorAll: () => [],
+    addEventListener: () => {},
     createElement: (tag) => makeEl(tag),
   },
 };
@@ -1249,9 +1252,289 @@ const claim = {
   hold_until: new Date(Date.now() + 600 * 1000).toISOString(),
   food: "Vegetable Biryani",
   location: "Bandra West",
+  donor_id: 1,
+  donor_name: "Spice Garden",
+  feedback_rating: null,
+  feedback_comment: null,
 };
 const coupon = sandbox.buildCouponCard(claim);
 sandbox.updateCouponCard(coupon, claim);
+sandbox.updateCouponCard(coupon, { ...claim, status: "collected" });
+sandbox.updateCouponCard(coupon, { ...claim, status: "collected", feedback_rating: 5, feedback_comment: "Fresh <tag>" });
+
+sandbox.handleDietSwitchChange("veg", true);
+if (vm.runInContext("state.dietFilter", sandbox) !== "veg") throw new Error("Expected veg dietFilter");
+sandbox.handleDietSwitchChange("non-veg", true);
+if (vm.runInContext("state.dietFilter", sandbox) !== "non-veg") throw new Error("Expected non-veg dietFilter");
+sandbox.handleDietSwitchChange("non-veg", false);
+if (vm.runInContext("state.dietFilter", sandbox) !== "") throw new Error("Expected cleared dietFilter");
+
+sandbox.populateProfileView(
+  {
+    listingsEl: makeEl(),
+    listedEl: makeEl(),
+    givenEl: makeEl(),
+    ratingEl: makeEl(),
+    countEl: makeEl(),
+    commentsEmpty: makeEl(),
+    commentsList: makeEl(),
+  },
+  {
+    donor_id: 1,
+    donor_name: "Spice Garden",
+    listings_posted: 3,
+    meals_listed: 30,
+    meals_given: 12,
+    average_rating: 4.5,
+    rating_count: 2,
+    recent_comments: [{ id: 1, food: "Thali", rating: 5, comment: "Great!", created_at: new Date().toISOString() }],
+  }
+);
 """
     res = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
     assert res.returncode == 0, f"Node check failed:\n{res.stderr}"
+
+
+def test_diet_veg_includes_vegan_and_frontend_switches(client):
+    for food, diet, allergens in [
+        ("Paneer Tikka", "veg", ["dairy"]),
+        ("Vegan Lentil Bowl", "vegan", []),
+        ("Chicken Biryani", "non-veg", []),
+    ]:
+        r = client.post(
+            "/listings",
+            json={
+                "donor_id": 1,
+                "food": food,
+                "total": 5,
+                "diet": diet,
+                "location": "Andheri West",
+                "allergens": allergens,
+                "expires_at": _future_iso(120),
+            },
+        )
+        assert r.status_code == 201
+
+    # Veg includes both veg and vegan
+    veg_items = [item["food"] for item in client.get("/listings", params={"diet": "veg"}).json()]
+    assert sorted(veg_items) == ["Paneer Tikka", "Vegan Lentil Bowl"]
+
+    # Veg + exclude dairy hides Paneer Tikka, leaves Vegan Lentil Bowl
+    veg_no_dairy = [
+        item["food"]
+        for item in client.get("/listings", params={"diet": "veg", "exclude_allergens": "dairy"}).json()
+    ]
+    assert veg_no_dairy == ["Vegan Lentil Bowl"]
+
+    # Non-veg returns only non-veg
+    non_veg_items = [item["food"] for item in client.get("/listings", params={"diet": "non-veg"}).json()]
+    assert non_veg_items == ["Chicken Biryani"]
+
+    # No diet filter returns everything
+    all_items = [item["food"] for item in client.get("/listings").json()]
+    assert sorted(all_items) == ["Chicken Biryani", "Paneer Tikka", "Vegan Lentil Bowl"]
+
+    # Verify sliding switches in HTML (and old dropdown removed)
+    html = client.get("/").text
+    assert 'id="switch-veg"' in html
+    assert 'id="switch-nonveg"' in html
+    assert 'id="filter-diet"' not in html
+
+
+def test_feedback_submission_rules_and_once_only(client):
+    listing = client.post(
+        "/listings",
+        json={
+            "donor_id": 1,
+            "food": "Dal Khichdi Boxes",
+            "total": 6,
+            "diet": "veg",
+            "location": "Bandra West",
+            "allergens": [],
+            "expires_at": _future_iso(120),
+        },
+    ).json()
+
+    c1 = client.post("/claims", json={"listing_id": listing["id"], "claimer_id": 3, "qty": 2}).json()
+    c_cancel = client.post("/claims", json={"listing_id": listing["id"], "claimer_id": 3, "qty": 1}).json()
+    client.post(f"/claims/{c_cancel['id']}/cancel", json={"claimer_id": 3})
+
+    # Cannot rate while still reserved or after cancel
+    assert client.post(f"/claims/{c1['id']}/feedback", json={"claimer_id": 3, "rating": 5}).status_code == 409
+    assert client.post(f"/claims/{c_cancel['id']}/feedback", json={"claimer_id": 3, "rating": 4}).status_code == 409
+
+    # Verify c1 -> collected
+    verified = client.post("/claims/verify", json={"donor_id": 1, "pickup_code": c1["pickup_code"]})
+    assert verified.status_code == 200
+    assert verified.json()["status"] == "collected"
+
+    # Wrong claimer cannot submit feedback
+    wrong_claimer = client.post(
+        f"/claims/{c1['id']}/feedback",
+        json={"claimer_id": 4, "rating": 5, "comment": "Not mine"},
+    )
+    assert wrong_claimer.status_code == 403
+
+    # Out-of-range rating rejected
+    assert client.post(f"/claims/{c1['id']}/feedback", json={"claimer_id": 3, "rating": 0}).status_code == 422
+    assert client.post(f"/claims/{c1['id']}/feedback", json={"claimer_id": 3, "rating": 6}).status_code == 422
+
+    # Valid feedback accepted once
+    fb_res = client.post(
+        f"/claims/{c1['id']}/feedback",
+        json={"claimer_id": 3, "rating": 5, "comment": "  Warm & fresh <script>alert(1)</script>  "},
+    )
+    assert fb_res.status_code == 201
+    fb = fb_res.json()
+    assert fb["rating"] == 5
+    assert fb["comment"] == "Warm & fresh <script>alert(1)</script>"
+    assert fb["created_at"].endswith("+05:30")
+
+    # Duplicate rating on the same claim rejected
+    dup_res = client.post(
+        f"/claims/{c1['id']}/feedback",
+        json={"claimer_id": 3, "rating": 4, "comment": "Second attempt"},
+    )
+    assert dup_res.status_code == 409
+
+    # Claim stays visible under My reservations (/claims?claimer_id=3) with feedback
+    my_claims = client.get("/claims", params={"claimer_id": 3}).json()
+    collected_row = next(c for c in my_claims if c["id"] == c1["id"])
+    assert collected_row["status"] == "collected"
+    assert collected_row["feedback_rating"] == 5
+    assert collected_row["feedback_comment"] == "Warm & fresh <script>alert(1)</script>"
+
+
+def test_donor_profile_dashboard_parity_and_privacy(client):
+    l1 = client.post(
+        "/listings",
+        json={
+            "donor_id": 1,
+            "food": "Veg Thalis",
+            "total": 10,
+            "diet": "veg",
+            "location": "Kandivali West",
+            "allergens": ["dairy"],
+            "expires_at": _future_iso(120),
+        },
+    ).json()
+    l2 = client.post(
+        "/listings",
+        json={
+            "donor_id": 1,
+            "food": "Poha Bowls",
+            "total": 5,
+            "diet": "veg",
+            "location": "Borivali West",
+            "allergens": [],
+            "expires_at": _future_iso(90),
+        },
+    ).json()
+
+    # Claimer 3 collects 4 from l1 and rates 5 with a comment
+    c1 = client.post("/claims", json={"listing_id": l1["id"], "claimer_id": 3, "qty": 4}).json()
+    client.post("/claims/verify", json={"donor_id": 1, "pickup_code": c1["pickup_code"]})
+    client.post(f"/claims/{c1['id']}/feedback", json={"claimer_id": 3, "rating": 5, "comment": "Clean packaging!"})
+
+    # Claimer 4 collects 2 from l2 and rates 4 without a comment
+    c2 = client.post("/claims", json={"listing_id": l2["id"], "claimer_id": 4, "qty": 2}).json()
+    client.post("/claims/verify", json={"donor_id": 1, "pickup_code": c2["pickup_code"]})
+    client.post(f"/claims/{c2['id']}/feedback", json={"claimer_id": 4, "rating": 4})
+
+    # Claimer 3 reserves 3 on l1 (not collected -> must NOT count toward meals_given)
+    c_reserved = client.post("/claims", json={"listing_id": l1["id"], "claimer_id": 3, "qty": 3}).json()
+
+    prof_res = client.get("/donors/1/profile")
+    assert prof_res.status_code == 200
+    prof = prof_res.json()
+    assert prof["donor_id"] == 1
+    assert prof["donor_name"] == "Donor One"
+    assert prof["listings_posted"] == 2
+    assert prof["meals_listed"] == 15
+    assert prof["meals_given"] == 6
+    assert prof["average_rating"] == 4.5
+    assert prof["rating_count"] == 2
+    assert len(prof["recent_comments"]) == 1
+    assert prof["recent_comments"][0]["food"] == "Veg Thalis"
+    assert prof["recent_comments"][0]["rating"] == 5
+    assert prof["recent_comments"][0]["comment"] == "Clean packaging!"
+
+    # Privacy checks: no pickup codes, claimer names/ids, or phone numbers anywhere in profile
+    prof_text = prof_res.text
+    for secret in (c1["pickup_code"], c2["pickup_code"], c_reserved["pickup_code"], "Claimer One", "Claimer Two", "phone"):
+        assert secret not in prof_text
+
+    # Donor dashboard exposes the identical profile summary
+    dash = client.get("/donors/1/dashboard").json()
+    assert dash["profile"] == prof
+
+    # Non-donor and missing donor errors
+    assert client.get("/donors/3/profile").status_code == 400
+    assert client.get("/donors/999/profile").status_code == 404
+
+
+def test_legacy_db_migrates_without_losing_data_and_adds_feedback(tmp_path):
+    db_file = tmp_path / "legacy_pre_feedback.db"
+    conn = get_connection(str(db_file))
+    try:
+        conn.executescript(
+            """
+            CREATE TABLE users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                role TEXT NOT NULL CHECK(role IN ('donor', 'claimer'))
+            );
+            CREATE TABLE listings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                donor_id INTEGER NOT NULL REFERENCES users(id),
+                food TEXT NOT NULL,
+                total INTEGER NOT NULL CHECK(total > 0),
+                remaining INTEGER NOT NULL CHECK(remaining >= 0),
+                diet TEXT NOT NULL,
+                location TEXT NOT NULL,
+                allergens TEXT DEFAULT NULL,
+                expires_at TEXT NOT NULL,
+                photo_path TEXT DEFAULT NULL
+            );
+            CREATE TABLE claims (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                listing_id INTEGER NOT NULL REFERENCES listings(id),
+                claimer_id INTEGER NOT NULL REFERENCES users(id),
+                qty INTEGER NOT NULL CHECK(qty > 0),
+                pickup_code TEXT NOT NULL UNIQUE,
+                status TEXT NOT NULL CHECK(status IN ('reserved', 'collected', 'expired', 'cancelled')),
+                created_at TEXT NOT NULL,
+                hold_until TEXT NOT NULL
+            );
+            INSERT INTO users (id, name, role) VALUES (1, 'Legacy Donor', 'donor'), (2, 'Legacy Claimer', 'claimer');
+            INSERT INTO listings (id, donor_id, food, total, remaining, diet, location, allergens, expires_at)
+            VALUES (1, 1, 'Legacy Idli', 5, 3, 'veg', 'Malad West', '[]', '2099-01-01T00:00:00.000000Z');
+            INSERT INTO claims (id, listing_id, claimer_id, qty, pickup_code, status, created_at, hold_until)
+            VALUES (1, 1, 2, 2, 'LEG123', 'collected', '2026-01-01T00:00:00.000000Z', '2099-01-01T00:00:00.000000Z');
+            """
+        )
+    finally:
+        conn.close()
+
+    init_db(str(db_file))
+
+    conn2 = get_connection(str(db_file))
+    try:
+        listing_row = conn2.execute("SELECT food, remaining FROM listings WHERE id = 1").fetchone()
+        claim_row = conn2.execute("SELECT pickup_code, status FROM claims WHERE id = 1").fetchone()
+        assert listing_row["food"] == "Legacy Idli"
+        assert listing_row["remaining"] == 3
+        assert claim_row["pickup_code"] == "LEG123"
+        assert claim_row["status"] == "collected"
+
+        conn2.execute(
+            """
+            INSERT INTO feedback (claim_id, listing_id, donor_id, claimer_id, rating, comment, created_at)
+            VALUES (1, 1, 1, 2, 5, 'Preserved data works!', '2026-01-01T01:00:00.000000Z')
+            """
+        )
+        fb_row = conn2.execute("SELECT rating, comment FROM feedback WHERE claim_id = 1").fetchone()
+        assert fb_row["rating"] == 5
+        assert fb_row["comment"] == "Preserved data works!"
+    finally:
+        conn2.close()

@@ -1613,6 +1613,376 @@ body.nav-visible .filter-sidebar {
   }
 }
 
+/* Veg / Non-veg Sliding Switches */
+.diet-switch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 14px 18px;
+  margin-bottom: 22px;
+}
+
+.diet-switches-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.diet-switch-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background-color: var(--bg);
+  cursor: pointer;
+  user-select: none;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.diet-switch-pill:hover {
+  border-color: rgba(24, 28, 23, 0.28);
+}
+
+.diet-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+}
+
+.diet-switch-input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+}
+
+.diet-switch-track {
+  position: relative;
+  display: inline-block;
+  width: 40px;
+  height: 22px;
+  border-radius: 999px;
+  background-color: #d6d3cb;
+  transition: background-color 180ms ease;
+  flex-shrink: 0;
+}
+
+.diet-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background-color: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.diet-switch-input:focus-visible + .diet-switch-track {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.diet-switch-input:checked + .diet-switch-track .diet-switch-thumb {
+  transform: translateX(18px);
+}
+
+.diet-switch-veg:has(.diet-switch-input:checked) {
+  background-color: #ecfdf5;
+  border-color: #15803d;
+  color: #0f3d21;
+}
+
+.diet-switch-veg .diet-switch-input:checked + .diet-switch-track {
+  background-color: #15803d;
+}
+
+.diet-switch-nonveg:has(.diet-switch-input:checked) {
+  background-color: #fef2f2;
+  border-color: #991b1b;
+  color: #7f1d1d;
+}
+
+.diet-switch-nonveg .diet-switch-input:checked + .diet-switch-track {
+  background-color: #991b1b;
+}
+
+/* Clickable Donor Links */
+.donor-link-btn {
+  appearance: none;
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  font-weight: 700;
+  color: var(--emerald);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  display: inline;
+  text-align: left;
+}
+
+.donor-link-btn:hover {
+  color: var(--emerald-dark);
+}
+
+.donor-link-btn:focus-visible {
+  outline: 2px solid var(--emerald);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* Reservation Feedback UI */
+.coupon-feedback-box {
+  margin-top: 8px;
+  padding: 12px 14px;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.feedback-heading {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.star-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.star-btn {
+  appearance: none;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  min-width: 34px;
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: #cbd5e1;
+  transition: transform 120ms ease, border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.star-btn:hover {
+  border-color: #f59e0b;
+  transform: translateY(-1px);
+}
+
+.star-btn.is-selected {
+  color: #d97706;
+  background-color: #fffbeb;
+  border-color: #f59e0b;
+}
+
+.star-display {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: #d97706;
+  vertical-align: middle;
+}
+
+.star-empty {
+  color: #cbd5e1;
+}
+
+.feedback-textarea {
+  width: 100%;
+  min-height: 58px;
+  padding: 8px 10px;
+  font-family: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  resize: vertical;
+}
+
+.feedback-textarea:focus {
+  outline: none;
+  border-color: var(--emerald);
+  box-shadow: 0 0 0 3px rgba(22, 101, 52, 0.14);
+}
+
+.feedback-submit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.feedback-saved-box {
+  background-color: #ecfdf5;
+  border-color: #86efac;
+}
+
+.feedback-saved-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--emerald-dark);
+}
+
+.feedback-comment-text {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Donor Profile Metrics, Comments, and Modal */
+.profile-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.profile-metric {
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.profile-metric-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.profile-metric-value {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--emerald-dark);
+}
+
+.profile-comments-block {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+
+.comments-heading {
+  margin: 0 0 10px;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.comments-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.comment-item {
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.comment-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.comment-item-food {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  background-color: rgba(15, 23, 18, 0.56);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 720px;
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  padding: 22px;
+  animation: tabFadeIn 200ms ease-out;
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.modal-eyebrow {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--emerald);
+}
+
+.modal-title {
+  margin: 2px 0 0;
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.15;
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 1023px) {
   .donor-stats-grid {
@@ -1663,8 +2033,17 @@ body.nav-visible .filter-sidebar {
   .form-grid,
   .stats-grid,
   .donor-stats-grid,
-  .holds-grid {
+  .holds-grid,
+  .profile-metrics-grid {
     grid-template-columns: 1fr;
+  }
+
+  .profile-metrics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .modal-card {
+    padding: 16px;
   }
 
   .coupon-ticket {

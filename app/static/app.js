@@ -5,12 +5,15 @@ const state = {
   listings: [],
   claims: [],
   donorClaims: [],
+  dietFilter: "",
   pollTimer: null,
   countdownTimer: null,
   expiryRefreshPending: false,
   chatHistory: [],
   initialFeedRendered: false,
   confirmingCancelIds: new Set(),
+  feedbackDrafts: new Map(),
+  activeProfileDonorId: null,
   previewObjectUrl: null,
 };
 
@@ -44,7 +47,8 @@ const els = {
   celebrationDesc: document.getElementById("celebration-desc"),
   celebrationCode: document.getElementById("celebration-code"),
   celebrationViewBtn: document.getElementById("celebration-view-btn"),
-  filterDiet: document.getElementById("filter-diet"),
+  switchVeg: document.getElementById("switch-veg"),
+  switchNonVeg: document.getElementById("switch-nonveg"),
   allergenFilters: document.getElementById("allergen-filters"),
   allergenUnknownNote: document.getElementById("allergen-unknown-note"),
   resetFiltersBtn: document.getElementById("reset-filters-btn"),
@@ -77,6 +81,13 @@ const els = {
   donorStatReserved: document.getElementById("donor-stat-reserved"),
   donorStatCollected: document.getElementById("donor-stat-collected"),
   donorStatReturned: document.getElementById("donor-stat-returned"),
+  donorProfListings: document.getElementById("donor-prof-listings"),
+  donorProfListed: document.getElementById("donor-prof-listed"),
+  donorProfGiven: document.getElementById("donor-prof-given"),
+  donorProfRating: document.getElementById("donor-prof-rating"),
+  donorProfCount: document.getElementById("donor-prof-count"),
+  donorProfCommentsEmpty: document.getElementById("donor-prof-comments-empty"),
+  donorProfCommentsList: document.getElementById("donor-prof-comments-list"),
   donorListingsEmpty: document.getElementById("donor-listings-empty"),
   donorListingsTableWrap: document.getElementById("donor-listings-table-wrap"),
   donorListingsTbody: document.getElementById("donor-listings-tbody"),
@@ -105,6 +116,19 @@ const els = {
   verifyFeedback: document.getElementById("verify-feedback"),
   donorClaimsEmpty: document.getElementById("donor-claims-empty"),
   donorClaimsList: document.getElementById("donor-claims-list"),
+  donorProfileModal: document.getElementById("donor-profile-modal"),
+  donorProfileClose: document.getElementById("donor-profile-close"),
+  modalDonorName: document.getElementById("modal-donor-name"),
+  modalDonorFeedback: document.getElementById("modal-donor-feedback"),
+  modalDonorLoading: document.getElementById("modal-donor-loading"),
+  modalDonorBody: document.getElementById("modal-donor-body"),
+  modalProfListings: document.getElementById("modal-prof-listings"),
+  modalProfListed: document.getElementById("modal-prof-listed"),
+  modalProfGiven: document.getElementById("modal-prof-given"),
+  modalProfRating: document.getElementById("modal-prof-rating"),
+  modalProfCount: document.getElementById("modal-prof-count"),
+  modalProfCommentsEmpty: document.getElementById("modal-prof-comments-empty"),
+  modalProfCommentsList: document.getElementById("modal-prof-comments-list"),
   chatPanel: document.getElementById("chat-panel"),
   chatToggleBtn: document.getElementById("chat-toggle-btn"),
   chatCloseBtn: document.getElementById("chat-close-btn"),
@@ -483,19 +507,32 @@ function getSelectedExcludedAllergens() {
 }
 
 function hasActiveFilters() {
-  return Boolean(els.filterDiet.value) || getSelectedExcludedAllergens().length > 0;
+  return Boolean(state.dietFilter) || getSelectedExcludedAllergens().length > 0;
 }
 
 function clearFilters() {
-  els.filterDiet.value = "";
+  state.dietFilter = "";
+  if (els.switchVeg) els.switchVeg.checked = false;
+  if (els.switchNonVeg) els.switchNonVeg.checked = false;
   els.allergenFilters.querySelectorAll('input[type="checkbox"]').forEach((box) => {
     box.checked = false;
   });
   refreshFeed();
 }
 
+function handleDietSwitchChange(type, isChecked) {
+  if (isChecked) {
+    state.dietFilter = type;
+    if (type === "veg" && els.switchNonVeg) els.switchNonVeg.checked = false;
+    if (type === "non-veg" && els.switchVeg) els.switchVeg.checked = false;
+  } else if (state.dietFilter === type) {
+    state.dietFilter = "";
+  }
+  refreshFeed();
+}
+
 async function refreshFeed() {
-  const diet = els.filterDiet.value;
+  const diet = state.dietFilter;
   const excluded = getSelectedExcludedAllergens();
   const filtered = hasActiveFilters();
   els.allergenUnknownNote.classList.toggle("hidden", excluded.length === 0);
@@ -589,6 +626,18 @@ function buildFoodCard(item, animateIndex, keyPrefix) {
 
   const submeta = document.createElement("div");
   submeta.className = "listing-submeta";
+  const allergenSpan = document.createElement("span");
+  allergenSpan.className = "listing-allergen-text";
+  const donorSep = document.createElement("span");
+  donorSep.textContent = " | Donor: ";
+  const donorBtn = document.createElement("button");
+  donorBtn.type = "button";
+  donorBtn.className = "donor-link-btn";
+  donorBtn.addEventListener("click", () => {
+    const did = Number(donorBtn.dataset.donorId);
+    if (did) openDonorProfile(did);
+  });
+  submeta.append(allergenSpan, donorSep, donorBtn);
 
   const meter = document.createElement("div");
   meter.className = "portions-meter";
@@ -652,7 +701,6 @@ function updateFoodCard(card, item) {
   const titleEl = card.querySelector(".listing-food");
   const locEl = card.querySelector(".listing-loc");
   const untilEl = card.querySelector(".listing-until");
-  const submeta = card.querySelector(".listing-submeta");
   const leftText = card.querySelector(".portions-left-text");
   const totalText = card.querySelector(".portions-total-text");
   const fillEl = card.querySelector(".portions-fill");
@@ -694,8 +742,16 @@ function updateFoodCard(card, item) {
     : item.allergens && item.allergens.length > 0
     ? `Allergens: ${item.allergens.join(", ")}`
     : "Allergens: none";
-  const subText = `${allergenText} | ${item.donor_name || "Donor"}`;
-  if (submeta.textContent !== subText) submeta.textContent = subText;
+  const allergenSpan = card.querySelector(".listing-allergen-text");
+  const donorBtn = card.querySelector(".donor-link-btn");
+  if (allergenSpan && allergenSpan.textContent !== allergenText) {
+    allergenSpan.textContent = allergenText;
+  }
+  if (donorBtn) {
+    const dName = item.donor_name || "Donor";
+    if (donorBtn.textContent !== dName) donorBtn.textContent = dName;
+    donorBtn.dataset.donorId = String(item.donor_id || "");
+  }
 
   const leftStr = `${item.remaining} left`;
   const totalStr = `of ${item.total} portions`;
@@ -787,6 +843,110 @@ function renderClaimerFeedSections() {
   state.initialFeedRendered = true;
 }
 
+function buildStarSvg(filled) {
+  const fill = filled ? "#d97706" : "none";
+  const stroke = filled ? "#d97706" : "#94a3b8";
+  return `<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><polygon points="10,1.8 12.6,7.1 18.4,7.9 14.2,12 15.2,17.8 10,15 4.8,17.8 5.8,12 1.6,7.9 7.4,7.1" fill="${fill}" stroke="${stroke}" stroke-width="1.5" stroke-linejoin="round" /></svg>`;
+}
+
+function buildStarsRow(rating) {
+  const wrap = document.createElement("span");
+  wrap.className = "star-display";
+  wrap.setAttribute("aria-label", `${rating} out of 5 stars`);
+  let html = "";
+  for (let i = 1; i <= 5; i += 1) {
+    html += buildStarSvg(i <= rating);
+  }
+  wrap.innerHTML = html;
+  return wrap;
+}
+
+function populateProfileView(targets, profile) {
+  if (!targets || !profile) return;
+  if (targets.listingsEl) targets.listingsEl.textContent = String(profile.listings_posted ?? 0);
+  if (targets.listedEl) targets.listedEl.textContent = String(profile.meals_listed ?? 0);
+  if (targets.givenEl) targets.givenEl.textContent = String(profile.meals_given ?? 0);
+  if (targets.ratingEl) {
+    targets.ratingEl.textContent =
+      profile.average_rating != null ? `${Number(profile.average_rating).toFixed(1)} / 5` : "No ratings";
+  }
+  if (targets.countEl) targets.countEl.textContent = String(profile.rating_count ?? 0);
+
+  const comments = Array.isArray(profile.recent_comments) ? profile.recent_comments : [];
+  if (targets.commentsList) targets.commentsList.innerHTML = "";
+  if (targets.commentsEmpty) targets.commentsEmpty.classList.toggle("hidden", comments.length > 0);
+
+  if (!targets.commentsList) return;
+  for (const item of comments) {
+    const li = document.createElement("li");
+    li.className = "comment-item";
+
+    const meta = document.createElement("div");
+    meta.className = "comment-item-meta";
+
+    const foodSpan = document.createElement("span");
+    foodSpan.className = "comment-item-food";
+    foodSpan.textContent = item.food || "Surplus meal";
+
+    const rightSpan = document.createElement("span");
+    rightSpan.className = "muted-note";
+    rightSpan.appendChild(buildStarsRow(item.rating));
+    const timeText = document.createElement("span");
+    timeText.textContent = ` (${item.rating}/5) - ${formatIstShort(item.created_at)}`;
+    rightSpan.appendChild(timeText);
+
+    meta.append(foodSpan, rightSpan);
+
+    const body = document.createElement("p");
+    body.className = "feedback-comment-text";
+    body.textContent = item.comment || "";
+
+    li.append(meta, body);
+    targets.commentsList.appendChild(li);
+  }
+}
+
+async function openDonorProfile(donorId) {
+  if (!donorId || !els.donorProfileModal) return;
+  state.activeProfileDonorId = donorId;
+  els.donorProfileModal.classList.remove("hidden");
+  clearNotice(els.modalDonorFeedback);
+  els.modalDonorLoading.classList.remove("hidden");
+  els.modalDonorBody.classList.add("hidden");
+  els.modalDonorName.textContent = "Loading...";
+  if (els.donorProfileClose) els.donorProfileClose.focus();
+
+  try {
+    const profile = await apiFetch(`/donors/${donorId}/profile`);
+    if (state.activeProfileDonorId !== donorId) return;
+    els.modalDonorName.textContent = profile.donor_name;
+    populateProfileView(
+      {
+        listingsEl: els.modalProfListings,
+        listedEl: els.modalProfListed,
+        givenEl: els.modalProfGiven,
+        ratingEl: els.modalProfRating,
+        countEl: els.modalProfCount,
+        commentsEmpty: els.modalProfCommentsEmpty,
+        commentsList: els.modalProfCommentsList,
+      },
+      profile
+    );
+    els.modalDonorLoading.classList.add("hidden");
+    els.modalDonorBody.classList.remove("hidden");
+  } catch (err) {
+    els.modalDonorLoading.classList.add("hidden");
+    showNotice(els.modalDonorFeedback, err.message, "error");
+  }
+}
+
+function closeDonorProfile() {
+  state.activeProfileDonorId = null;
+  if (els.donorProfileModal) {
+    els.donorProfileModal.classList.add("hidden");
+  }
+}
+
 function buildCouponCard(claim) {
   const card = document.createElement("div");
   card.className = "coupon-ticket";
@@ -813,7 +973,16 @@ function buildCouponCard(claim) {
   dirLink.target = "_blank";
   dirLink.rel = "noopener noreferrer";
   dirLink.textContent = "Get directions";
-  couponLinks.appendChild(dirLink);
+
+  const donorBtn = document.createElement("button");
+  donorBtn.type = "button";
+  donorBtn.className = "donor-link-btn coupon-donor-btn";
+  donorBtn.addEventListener("click", () => {
+    const did = Number(donorBtn.dataset.donorId);
+    if (did) openDonorProfile(did);
+  });
+
+  couponLinks.append(dirLink, donorBtn);
 
   const actions = document.createElement("div");
   actions.className = "coupon-actions";
@@ -847,7 +1016,11 @@ function buildCouponCard(claim) {
   });
 
   actions.append(cancelBtn, confirmBox);
-  main.append(title, meta, couponLinks, actions);
+
+  const feedbackBox = document.createElement("div");
+  feedbackBox.className = "coupon-feedback-box hidden";
+
+  main.append(title, meta, couponLinks, actions, feedbackBox);
 
   const stub = document.createElement("div");
   stub.className = "coupon-stub";
@@ -862,12 +1035,130 @@ function buildCouponCard(claim) {
   return card;
 }
 
+function updateCouponFeedbackBox(feedbackBox, claim) {
+  if (!feedbackBox) return;
+  if (claim.status !== "collected") {
+    feedbackBox.className = "coupon-feedback-box hidden";
+    feedbackBox.dataset.mode = "hidden";
+    return;
+  }
+
+  if (claim.feedback_rating != null) {
+    const savedComment = claim.feedback_comment || "";
+    if (
+      feedbackBox.dataset.mode === "saved" &&
+      Number(feedbackBox.dataset.rating) === claim.feedback_rating &&
+      feedbackBox.dataset.comment === savedComment
+    ) {
+      return;
+    }
+    feedbackBox.dataset.mode = "saved";
+    feedbackBox.dataset.rating = String(claim.feedback_rating);
+    feedbackBox.dataset.comment = savedComment;
+    feedbackBox.className = "coupon-feedback-box feedback-saved-box";
+    feedbackBox.innerHTML = "";
+
+    const header = document.createElement("div");
+    header.className = "feedback-saved-header";
+    const labelSpan = document.createElement("span");
+    labelSpan.textContent = "Your feedback:";
+    const scoreSpan = document.createElement("span");
+    scoreSpan.textContent = `(${claim.feedback_rating}/5)`;
+    header.append(labelSpan, buildStarsRow(claim.feedback_rating), scoreSpan);
+    feedbackBox.appendChild(header);
+
+    if (savedComment) {
+      const commentP = document.createElement("p");
+      commentP.className = "feedback-comment-text";
+      commentP.textContent = savedComment;
+      feedbackBox.appendChild(commentP);
+    }
+    return;
+  }
+
+  // Keep draft inputs untouched across 5-second refreshes
+  if (feedbackBox.dataset.mode === "form") {
+    return;
+  }
+  feedbackBox.dataset.mode = "form";
+  feedbackBox.className = "coupon-feedback-box";
+  feedbackBox.innerHTML = "";
+
+  if (!state.feedbackDrafts.has(claim.id)) {
+    state.feedbackDrafts.set(claim.id, { rating: 5, comment: "" });
+  }
+  const draft = state.feedbackDrafts.get(claim.id);
+
+  const heading = document.createElement("div");
+  heading.className = "feedback-heading";
+  heading.textContent = "Rate this collected food (1-5 stars)";
+
+  const starPicker = document.createElement("div");
+  starPicker.className = "star-picker";
+  starPicker.setAttribute("role", "group");
+  starPicker.setAttribute("aria-label", "Star rating");
+
+  const starButtons = [];
+  const syncStars = () => {
+    starButtons.forEach((btn, idx) => {
+      const val = idx + 1;
+      const selected = val <= draft.rating;
+      btn.classList.toggle("is-selected", selected);
+      btn.setAttribute("aria-pressed", val === draft.rating ? "true" : "false");
+      btn.innerHTML = buildStarSvg(selected);
+    });
+  };
+
+  for (let i = 1; i <= 5; i += 1) {
+    const sBtn = document.createElement("button");
+    sBtn.type = "button";
+    sBtn.className = "star-btn";
+    sBtn.setAttribute("aria-label", `${i} star${i > 1 ? "s" : ""}`);
+    sBtn.addEventListener("click", () => {
+      draft.rating = i;
+      syncStars();
+    });
+    starButtons.push(sBtn);
+    starPicker.appendChild(sBtn);
+  }
+  syncStars();
+
+  const textarea = document.createElement("textarea");
+  textarea.className = "feedback-textarea";
+  textarea.maxLength = 300;
+  textarea.placeholder = "Optional short comment (e.g. fresh, well packed)...";
+  textarea.value = draft.comment;
+  textarea.addEventListener("input", () => {
+    draft.comment = textarea.value;
+  });
+
+  const submitRow = document.createElement("div");
+  submitRow.className = "feedback-submit-row";
+
+  const submitBtn = document.createElement("button");
+  submitBtn.type = "button";
+  submitBtn.className = "btn btn-primary btn-small feedback-submit-btn";
+  submitBtn.textContent = "Submit feedback";
+
+  const errNote = document.createElement("span");
+  errNote.className = "muted-note feedback-inline-error";
+
+  submitBtn.addEventListener("click", async () => {
+    await handleSubmitFeedback(claim.id, submitBtn, errNote);
+  });
+
+  submitRow.append(submitBtn, errNote);
+  feedbackBox.append(heading, starPicker, textarea, submitRow);
+}
+
 function updateCouponCard(card, claim) {
   const title = card.querySelector(".listing-food");
   const metaSpans = card.querySelectorAll(".listing-meta > span");
   const [locEl, statusEl, holdEl] = metaSpans;
   const actions = card.querySelector(".coupon-actions");
   const dirLink = card.querySelector(".directions-link");
+  const donorBtn = card.querySelector(".coupon-donor-btn");
+  const feedbackBox = card.querySelector(".coupon-feedback-box");
   const cancelBtn = card.querySelector(".cancel-init-btn");
   const confirmBox = card.querySelector(".cancel-confirm-box");
   const stubNote = card.querySelector(".coupon-stub-note");
@@ -878,6 +1169,15 @@ function updateCouponCard(card, claim) {
   locEl.textContent = `Pickup: ${claim.location}`;
   statusEl.textContent = `Status: ${claim.status}`;
   if (dirLink) dirLink.href = buildMapsDirectionsUrl(claim.location);
+  if (donorBtn) {
+    if (claim.donor_id && claim.donor_name) {
+      donorBtn.textContent = `Donor: ${claim.donor_name}`;
+      donorBtn.dataset.donorId = String(claim.donor_id);
+      donorBtn.classList.remove("hidden");
+    } else {
+      donorBtn.classList.add("hidden");
+    }
+  }
 
   if (claim.status === "reserved") {
     const hc = formatHoldCountdown(claim.hold_until);
@@ -899,6 +1199,8 @@ function updateCouponCard(card, claim) {
     actions.classList.add("hidden");
     stubNote.textContent = claim.status.charAt(0).toUpperCase() + claim.status.slice(1);
   }
+
+  updateCouponFeedbackBox(feedbackBox, claim);
 }
 
 function renderClaimerHoldsInPlace() {
@@ -1000,6 +1302,34 @@ async function handleCancelClaim(claimId, confirmBtn) {
   }
 }
 
+async function handleSubmitFeedback(claimId, submitBtn, errNote) {
+  const user = currentUser();
+  if (!user || user.role !== "claimer") return;
+  const draft = state.feedbackDrafts.get(claimId) || { rating: 5, comment: "" };
+
+  submitBtn.disabled = true;
+  if (errNote) errNote.textContent = "";
+  clearNotice(els.reservationsFeedback);
+  try {
+    await apiFetch(`/claims/${claimId}/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        claimer_id: user.id,
+        rating: Number(draft.rating),
+        comment: draft.comment ? draft.comment.trim() : null,
+      }),
+    });
+    state.feedbackDrafts.delete(claimId);
+    showNotice(els.reservationsFeedback, "Thank you! Your feedback has been saved.", "success");
+    await refreshReservations();
+  } catch (err) {
+    if (errNote) errNote.textContent = err.message;
+    showNotice(els.reservationsFeedback, err.message, "error");
+    submitBtn.disabled = false;
+  }
+}
+
 async function refreshDonorDashboard() {
   const user = currentUser();
   if (!user || user.role !== "donor") return;
@@ -1012,6 +1342,19 @@ async function refreshDonorDashboard() {
     animateNumber(els.donorStatReserved, dash.portions_reserved);
     animateNumber(els.donorStatCollected, dash.meals_collected);
     animateNumber(els.donorStatReturned, dash.portions_returned);
+
+    populateProfileView(
+      {
+        listingsEl: els.donorProfListings,
+        listedEl: els.donorProfListed,
+        givenEl: els.donorProfGiven,
+        ratingEl: els.donorProfRating,
+        countEl: els.donorProfCount,
+        commentsEmpty: els.donorProfCommentsEmpty,
+        commentsList: els.donorProfCommentsList,
+      },
+      dash.profile
+    );
 
     els.donorListingsTbody.innerHTML = "";
     if (!dash.listings || dash.listings.length === 0) {
@@ -1115,13 +1458,17 @@ async function refreshStats() {
       row.className = "bar-row";
       row.innerHTML = `
         <div class="bar-header">
-          <span class="bar-name">${escapeHtml(d.name)}</span>
+          <button type="button" class="donor-link-btn bar-name" data-donor-id="${d.donor_id}">${escapeHtml(d.name)}</button>
           <span class="bar-count">${d.meals_saved} meals saved</span>
         </div>
         <div class="bar-track" aria-hidden="true">
           <div class="bar-fill" style="width: ${pct}%"></div>
         </div>
       `;
+      const btn = row.querySelector(".donor-link-btn");
+      if (btn) {
+        btn.addEventListener("click", () => openDonorProfile(d.donor_id));
+      }
       els.topDonorsList.appendChild(row);
     }
   } catch (err) {
@@ -1211,7 +1558,9 @@ els.userSelect.addEventListener("change", () => {
   state.currentUserId = Number(els.userSelect.value);
   localStorage.setItem("secondserve_user_id", String(state.currentUserId));
   state.confirmingCancelIds.clear();
+  state.feedbackDrafts.clear();
   state.initialFeedRendered = false;
+  closeDonorProfile();
   els.reserveCelebration.classList.add("hidden");
   clearNotice(els.findFeedback);
   clearNotice(els.reservationsFeedback);
@@ -1221,8 +1570,27 @@ els.userSelect.addEventListener("change", () => {
   syncRoleEnvironment(true);
 });
 
-els.filterDiet.addEventListener("change", refreshFeed);
+if (els.switchVeg) {
+  els.switchVeg.addEventListener("change", () => handleDietSwitchChange("veg", els.switchVeg.checked));
+}
+if (els.switchNonVeg) {
+  els.switchNonVeg.addEventListener("change", () => handleDietSwitchChange("non-veg", els.switchNonVeg.checked));
+}
 els.allergenFilters.addEventListener("change", refreshFeed);
+
+if (els.donorProfileClose) {
+  els.donorProfileClose.addEventListener("click", closeDonorProfile);
+}
+if (els.donorProfileModal) {
+  els.donorProfileModal.addEventListener("click", (e) => {
+    if (e.target === els.donorProfileModal) closeDonorProfile();
+  });
+}
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && state.activeProfileDonorId !== null) {
+    closeDonorProfile();
+  }
+});
 
 els.postAllergensUnknown.addEventListener("change", () => {
   const unknown = els.postAllergensUnknown.checked;

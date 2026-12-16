@@ -71,7 +71,11 @@ class ClaimOut(BaseModel):
     food: str = ""
     location: str = ""
     claimer_name: str = ""
+    donor_id: int | None = None
     donor_name: str = ""
+    feedback_rating: int | None = None
+    feedback_comment: str | None = None
+    feedback_created_at: str | None = None
 
 
 class ClaimVerify(BaseModel):
@@ -81,6 +85,41 @@ class ClaimVerify(BaseModel):
 
 class ClaimCancel(BaseModel):
     claimer_id: int = Field(..., gt=0)
+
+
+class FeedbackCreate(BaseModel):
+    claimer_id: int = Field(..., gt=0)
+    rating: int = Field(..., ge=1, le=5)
+    comment: str | None = Field(default=None, max_length=300)
+
+
+class FeedbackOut(BaseModel):
+    id: int
+    claim_id: int
+    listing_id: int
+    donor_id: int
+    rating: int
+    comment: str | None = None
+    created_at: str
+
+
+class RecentDonorComment(BaseModel):
+    id: int
+    food: str
+    rating: int
+    comment: str
+    created_at: str
+
+
+class DonorProfileOut(BaseModel):
+    donor_id: int
+    donor_name: str
+    listings_posted: int
+    meals_listed: int
+    meals_given: int
+    average_rating: float | None = None
+    rating_count: int
+    recent_comments: list[RecentDonorComment]
 
 
 class TopDonor(BaseModel):
@@ -117,6 +156,7 @@ class DonorDashboardOut(BaseModel):
     meals_collected: int
     portions_returned: int
     listings: list[DonorListingSummary]
+    profile: DonorProfileOut
 
 
 class ChatMessage(BaseModel):

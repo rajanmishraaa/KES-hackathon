@@ -102,6 +102,17 @@ def init_db(db_path: str | None = None) -> None:
                 created_at TEXT NOT NULL,
                 hold_until TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS feedback (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                claim_id INTEGER NOT NULL UNIQUE REFERENCES claims(id),
+                listing_id INTEGER NOT NULL REFERENCES listings(id),
+                donor_id INTEGER NOT NULL REFERENCES users(id),
+                claimer_id INTEGER NOT NULL REFERENCES users(id),
+                rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+                comment TEXT DEFAULT NULL,
+                created_at TEXT NOT NULL
+            );
             """
         )
         _migrate_claims_status_check(conn)
