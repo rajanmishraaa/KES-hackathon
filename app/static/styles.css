@@ -232,8 +232,7 @@ body {
   display: flex;
   align-items: center;
   background-color: #121a14;
-  transform-origin: top center;
-  will-change: transform, opacity;
+  will-change: opacity;
 }
 
 .banner-photo {
@@ -244,7 +243,7 @@ body {
   object-fit: cover;
   display: block;
   transform: scale(1.02);
-  animation: heroPan 18s ease-in-out infinite alternate;
+  will-change: transform;
 }
 
 .banner-overlay {

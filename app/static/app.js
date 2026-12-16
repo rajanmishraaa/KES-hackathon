@@ -539,12 +539,16 @@ function buildFoodCard(item, animateIndex, keyPrefix) {
     card.style.animationDelay = `${Math.min(animateIndex * 50, 220)}ms`;
   }
 
+  const photoWrap = document.createElement("div");
+  photoWrap.className = "card-photo-wrap";
+
   const img = document.createElement("img");
   img.className = "card-photo";
   img.loading = "lazy";
   img.addEventListener("error", () => {
     const fallback = matchFoodPhoto(item.food, item.diet);
-    if (!img.src.endsWith(fallback.src)) {
+    if (img.dataset.currentSrc !== fallback.src) {
+      img.dataset.currentSrc = fallback.src;
       img.src = fallback.src;
       img.alt = fallback.alt;
       illNote.classList.remove("hidden");
@@ -655,14 +659,16 @@ function updateFoodCard(card, item) {
   const qtyInput = card.querySelector(".qty-input");
 
   if (item.photo_path) {
-    if (img && !img.src.endsWith(item.photo_path)) {
+    if (img && img.dataset.currentSrc !== item.photo_path) {
+      img.dataset.currentSrc = item.photo_path;
       img.src = item.photo_path;
       img.alt = `${item.food} posted by ${item.donor_name || "donor"}`;
     }
     if (illNote) illNote.classList.add("hidden");
   } else {
     const photo = matchFoodPhoto(item.food, item.diet);
-    if (img && !img.src.endsWith(photo.src)) {
+    if (img && img.dataset.currentSrc !== photo.src) {
+      img.dataset.currentSrc = photo.src;
       img.src = photo.src;
       img.alt = photo.alt;
     }
@@ -1500,19 +1506,19 @@ function setupBannerScroll() {
 
     if (REDUCED_MOTION.matches) {
       els.headBanner.style.opacity = "";
-      els.headBanner.style.transform = "";
       els.bannerContent.style.opacity = "";
+      els.bannerContent.style.transform = "";
+      els.bannerPhoto.style.transform = "";
       return;
     }
 
-    const shellHeight = els.bannerShell ? els.bannerShell.offsetHeight || 380 : 380;
-    const progress = Math.min(1, Math.max(0, y / (shellHeight * 0.85)));
-    const scaleY = 1 - progress * 0.35;
-    const shiftY = -progress * 22;
+    const shellHeight = els.bannerShell ? els.bannerShell.offsetHeight || 410 : 410;
+    const progress = Math.min(1, Math.max(0, y / (shellHeight * 0.9)));
 
-    els.headBanner.style.opacity = String(1 - progress);
-    els.headBanner.style.transform = `translateY(${shiftY}px) scaleY(${scaleY})`;
-    els.bannerContent.style.opacity = String(Math.max(0, 1 - progress * 1.35));
+    els.headBanner.style.opacity = String(Math.max(0.08, 1 - progress * 0.92));
+    els.bannerContent.style.opacity = String(Math.max(0, 1 - progress * 1.4));
+    els.bannerContent.style.transform = `translateY(${-progress * 18}px)`;
+    els.bannerPhoto.style.transform = `translateY(${progress * 28}px) scale(${1.02 + progress * 0.04})`;
   }
 
   window.addEventListener(

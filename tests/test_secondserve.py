@@ -1098,3 +1098,160 @@ def test_directions_and_whatsapp_share_links_in_frontend(client):
     assert "pickup_code" not in share_fn_body
     assert "donor_name" not in share_fn_body
     assert "claimer_name" not in share_fn_body
+
+
+def test_app_js_card_builders_execute_without_reference_errors():
+    import shutil
+    import subprocess
+
+    node_bin = shutil.which("node")
+    if not node_bin:
+        pytest.skip("node not available")
+
+    script = r"""
+const fs = require("fs");
+const vm = require("vm");
+
+function makeClassList() {
+  const set = new Set();
+  return {
+    add: (...xs) => xs.forEach((x) => set.add(x)),
+    remove: (...xs) => xs.forEach((x) => set.delete(x)),
+    toggle: (x, force) => (force === undefined ? (set.has(x) ? set.delete(x) : set.add(x)) : (force ? set.add(x) : set.delete(x))),
+    contains: (x) => set.has(x),
+  };
+}
+
+function makeEl(tag = "div") {
+  const el = {
+    tagName: tag.toUpperCase(),
+    children: [],
+    dataset: {},
+    style: { setProperty: () => {} },
+    className: "",
+    classList: makeClassList(),
+    attributes: {},
+    textContent: "",
+    _innerHTML: "",
+    value: "",
+    src: "",
+    alt: "",
+    href: "",
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    getAttribute(k) { return this.attributes[k] ?? null; },
+    removeAttribute(k) { delete this.attributes[k]; },
+    addEventListener() {},
+    appendChild(child) { this.children.push(child); return child; },
+    append(...kids) { kids.forEach((k) => this.appendChild(k)); },
+    insertBefore(node, ref) { this.children.push(node); return node; },
+    remove() {},
+    querySelector(sel) {
+      const cls = sel.startsWith(".") ? sel.slice(1) : null;
+      const walk = (n) => {
+        for (const c of n.children || []) {
+          if (cls && ((c.className || "").split(/\s+/).includes(cls))) return c;
+          const nested = walk(c);
+          if (nested) return nested;
+        }
+        return null;
+      };
+      const found = walk(this);
+      return found || makeEl();
+    },
+    querySelectorAll(sel) {
+      if (sel === ".listing-meta > span") {
+        const meta = this.querySelector(".listing-meta");
+        return meta.children.length ? meta.children : [makeEl("span"), makeEl("span"), makeEl("span")];
+      }
+      return [];
+    },
+  };
+  Object.defineProperty(el, "innerHTML", {
+    get() { return this._innerHTML; },
+    set(val) {
+      this._innerHTML = String(val);
+      if (this._innerHTML.includes("portions-left-text")) {
+        const left = makeEl("span"); left.className = "portions-left-text";
+        const tot = makeEl("span"); tot.className = "portions-total-text";
+        const fill = makeEl("div"); fill.className = "portions-fill";
+        this.children.push(left, tot, fill);
+      }
+      if (this._innerHTML.includes("confirm-cancel-yes")) {
+        const y = makeEl("button"); y.className = "confirm-cancel-yes";
+        const n = makeEl("button"); n.className = "confirm-cancel-no";
+        this.children.push(y, n);
+      }
+      if (this._innerHTML.includes("coupon-stub-note")) {
+        const sn = makeEl("span"); sn.className = "coupon-stub-note";
+        this.children.push(sn);
+      }
+    },
+  });
+  return el;
+}
+
+const sandbox = {
+  console,
+  URL,
+  localStorage: { getItem: () => null, setItem: () => {} },
+  fetch: async () => ({ ok: true, headers: { get: () => "application/json" }, json: async () => [] }),
+  setInterval: () => 1,
+  setTimeout: () => 1,
+  requestAnimationFrame: () => 1,
+  ResizeObserver: class { observe() {} },
+  IntersectionObserver: class { observe() {} },
+  window: {
+    matchMedia: () => ({ matches: false }),
+    location: { href: "http://127.0.0.1:8000/" },
+    addEventListener: () => {},
+    scrollY: 0,
+  },
+  document: {
+    body: makeEl("body"),
+    getElementById: () => makeEl(),
+    querySelector: () => makeEl(),
+    querySelectorAll: () => [],
+    createElement: (tag) => makeEl(tag),
+  },
+};
+sandbox.window.document = sandbox.document;
+vm.createContext(sandbox);
+const code = fs.readFileSync(String.raw`D:\16 Dec hackathon\app\static\app.js`, "utf8");
+vm.runInContext(code, sandbox);
+
+const item = {
+  id: 1,
+  donor_id: 1,
+  donor_name: "Spice Garden",
+  food: "Vegetable Biryani",
+  total: 10,
+  remaining: 6,
+  diet: "veg",
+  location: "Bandra West",
+  allergens: ["cashews"],
+  allergens_unknown: false,
+  expires_at: new Date(Date.now() + 3600 * 1000).toISOString(),
+  photo_path: null,
+};
+
+const card = sandbox.buildFoodCard(item, 0, "all");
+sandbox.updateFoodCard(card, { ...item, remaining: 4 });
+sandbox.updateFoodCard(card, { ...item, remaining: 3, photo_path: "/uploads/0123456789abcdef0123456789abcdef.jpg" });
+
+const claim = {
+  id: 10,
+  listing_id: 1,
+  claimer_id: 3,
+  qty: 2,
+  pickup_code: "ABC123",
+  status: "reserved",
+  created_at: new Date().toISOString(),
+  hold_until: new Date(Date.now() + 600 * 1000).toISOString(),
+  food: "Vegetable Biryani",
+  location: "Bandra West",
+};
+const coupon = sandbox.buildCouponCard(claim);
+sandbox.updateCouponCard(coupon, claim);
+"""
+    res = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
+    assert res.returncode == 0, f"Node check failed:\n{res.stderr}"
