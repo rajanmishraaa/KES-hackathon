@@ -1044,8 +1044,8 @@ def test_photo_upload_invalid_oversized_and_missing(client):
     missing_res = client.post("/uploads/photo")
     assert missing_res.status_code == 422
 
-    # Oversized (> 5 MB)
-    too_big = b"\xff\xd8\xff" + (b"0" * (5 * 1024 * 1024 + 100))
+    # Oversized (> 4 MB)
+    too_big = b"\xff\xd8\xff" + (b"0" * (4 * 1024 * 1024 + 100))
     big_res = client.post("/uploads/photo", files={"file": ("huge.jpg", too_big, "image/jpeg")})
     assert big_res.status_code == 413
 
@@ -2061,3 +2061,25 @@ def test_frontend_nutrition_ui_and_labels(client):
     assert "Approximate, per portion. AI estimate." in js
     assert "Entered by donor" in js
     assert "/listings/estimate-nutrition" in js
+
+
+def test_vercel_deployment_config_and_demo_mode(client, monkeypatch):
+    from pathlib import Path
+    from app.db import get_db_path, is_vercel
+    from main import app as root_app
+
+    assert root_app is app
+    assert client.get("/config").json() == {"demo_mode": False}
+    assert "Demo version: data may reset." in client.get("/").text
+
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.delenv("SECONDSERVE_DB_PATH", raising=False)
+    assert is_vercel() is True
+    assert get_db_path() == "/tmp/secondserve.db"
+    assert client.get("/config").json() == {"demo_mode": True}
+
+    root_dir = Path(__file__).resolve().parent.parent
+    assert 'entrypoint = "app.main:app"' in (root_dir / "pyproject.toml").read_text(encoding="utf-8")
+    vercelignore = (root_dir / ".vercelignore").read_text(encoding="utf-8")
+    for ignored in (".env", "venv/", "*.db"):
+        assert ignored in vercelignore

@@ -15,8 +15,17 @@ IST = timezone(timedelta(hours=5, minutes=30), name="IST")
 DEFAULT_DB_PATH = ROOT_DIR / "secondserve.db"
 
 
+def is_vercel() -> bool:
+    return bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
+
+
 def get_db_path() -> str:
-    return os.environ.get("SECONDSERVE_DB_PATH", str(DEFAULT_DB_PATH))
+    custom = os.environ.get("SECONDSERVE_DB_PATH", "").strip()
+    if custom:
+        return custom
+    if is_vercel():
+        return "/tmp/secondserve.db"
+    return str(DEFAULT_DB_PATH)
 
 
 def get_hold_seconds() -> int:

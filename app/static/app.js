@@ -2569,6 +2569,14 @@ async function init() {
   setDefaultExpiryInput();
   setupScrollReveals();
   setupBannerScroll();
+  apiFetch("/config")
+    .then((cfg) => {
+      const demoNote = document.getElementById("demo-mode-note");
+      if (demoNote && cfg && cfg.demo_mode) {
+        demoNote.classList.remove("hidden");
+      }
+    })
+    .catch(() => {});
   try {
     await loadUsers();
   } catch (err) {

@@ -7,8 +7,10 @@ from pathlib import Path
 from fastapi import HTTPException, status
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from app.db import is_vercel
+
 ROOT_DIR = Path(__file__).resolve().parent.parent
-MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+MAX_UPLOAD_BYTES = 4 * 1024 * 1024
 MAX_IMAGE_DIM = 1200
 
 ALLOWED_FORMATS: dict[str, str] = {
@@ -22,7 +24,12 @@ SAFE_PHOTO_PATH_RE = re.compile(r"^/uploads/[a-f0-9]{32}\.(jpg|png|webp)$")
 
 def get_uploads_dir() -> Path:
     custom = os.environ.get("SECONDSERVE_UPLOADS_DIR", "").strip()
-    path = Path(custom) if custom else (ROOT_DIR / "uploads")
+    if custom:
+        path = Path(custom)
+    elif is_vercel():
+        path = Path("/tmp/uploads")
+    else:
+        path = ROOT_DIR / "uploads"
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -34,13 +41,13 @@ def is_valid_photo_path(photo_path: str | None) -> bool:
 
 
 def process_and_save_photo(raw: bytes) -> str:
-    """Validate an uploaded image (JPG/PNG/WebP <= 5MB), resize <= 1200px, strip metadata, and save randomly."""
+    """Validate an uploaded image (JPG/PNG/WebP <= 4MB), resize <= 1200px, strip metadata, and save randomly."""
     if not raw:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty")
     if len(raw) > MAX_UPLOAD_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail="Photo exceeds the 5 MB limit",
+            detail="Photo exceeds the 4 MB limit",
         )
 
     try:

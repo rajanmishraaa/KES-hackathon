@@ -18,6 +18,7 @@ from app.db import (
     get_connection,
     get_hold_seconds,
     init_db,
+    is_vercel,
     parse_utc_str,
     to_ist_str,
     to_utc_str,
@@ -56,6 +57,16 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
+    if is_vercel():
+        conn = get_connection()
+        try:
+            user_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        finally:
+            conn.close()
+        if user_count == 0:
+            from seed import seed_database
+
+            seed_database()
     yield
 
 
@@ -168,6 +179,11 @@ def _fetch_claim_row(conn, claim_id: int):
 @app.get("/", include_in_schema=False)
 def serve_index():
     return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/config")
+def get_config() -> dict[str, bool]:
+    return {"demo_mode": is_vercel()}
 
 
 @app.post("/uploads/photo", status_code=status.HTTP_201_CREATED)
