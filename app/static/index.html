@@ -206,6 +206,38 @@
     </section>
   </main>
 
+  <div id="chat-widget" class="chat-widget">
+    <div id="chat-panel" class="chat-panel hidden" role="dialog" aria-label="SecondServe assistant">
+      <div class="chat-header">
+        <div>
+          <div class="chat-title">SecondServe Assistant</div>
+          <div class="chat-model-note">Model: openai/gpt-oss-120b</div>
+        </div>
+        <button type="button" id="chat-close-btn" class="btn btn-secondary chat-close-btn">Close</button>
+      </div>
+      <div id="chat-messages" class="chat-messages">
+        <div class="chat-msg chat-msg-assistant">
+          Ask about available food, allergens, pickup codes, or hold timers.
+        </div>
+      </div>
+      <form id="chat-form" class="chat-form">
+        <input
+          id="chat-input"
+          type="text"
+          class="input-control chat-input"
+          placeholder="Ask a question..."
+          maxlength="1000"
+          autocomplete="off"
+          required
+        />
+        <button type="submit" id="chat-send-btn" class="btn btn-primary">Send</button>
+      </form>
+    </div>
+    <button type="button" id="chat-toggle-btn" class="btn btn-primary chat-toggle-btn">
+      Ask SecondServe
+    </button>
+  </div>
+
   <script src="/static/app.js"></script>
 </body>
 </html>

@@ -7,9 +7,10 @@ Campus surplus food noticeboard built with FastAPI, SQLite, and plain HTML/CSS/J
 ```text
 app/
   __init__.py
+  chat.py        # Groq openai/gpt-oss-120b assistant with live SQLite context + fallback
   db.py          # SQLite WAL connection, schema, UTC/IST helpers, atomic hold expiry
   main.py        # FastAPI app, REST endpoints, static UI serving
-  parser.py      # Gemini 3.8 Flash structured extraction + 8s timeout + regex/empty fallback
+  parser.py      # Gemini / Groq structured extraction + 8s timeout + regex/empty fallback
   schemas.py     # Pydantic request/response models
   static/
     index.html   # 3-tab campus noticeboard UI (Find food, Donate food, Impact)
@@ -32,11 +33,14 @@ requirements.txt
    ```
 2. Configure `.env` (already ignored by `.gitignore`):
    ```env
-   GEMINI_API_KEY=your_key_here
+   GEMINI_API_KEY=
    GEMINI_MODEL=gemini-3.8-flash
+   GROQ_API_KEY=your_groq_key_here
+   GROQ_MODEL=llama-3.3-70b-versatile
+   GROQ_CHAT_MODEL=openai/gpt-oss-120b
    HOLD_SECONDS=900
    ```
-   If `GEMINI_API_KEY` is blank or the Gemini call fails/times out (8s), the app falls back to the built-in regex/empty parser so donors can always post.
+   The parser uses Gemini if `GEMINI_API_KEY` is set, otherwise Groq if `GROQ_API_KEY` is set, and falls back to the built-in regex/empty parser on failure or timeout (8s) so donors can always post. The bottom-right **Ask SecondServe** assistant uses `GROQ_API_KEY` with `openai/gpt-oss-120b` (and falls back to live listing summaries if unconfigured).
 3. Seed sample data (2 donors, 2 claimers, 5 listings):
    ```powershell
    python seed.py

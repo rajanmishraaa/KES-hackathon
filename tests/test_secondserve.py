@@ -18,6 +18,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("SECONDSERVE_DB_PATH", str(db_file))
     monkeypatch.setenv("HOLD_SECONDS", "900")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
     init_db(str(db_file))
 
     conn = get_connection(str(db_file))
@@ -346,6 +347,106 @@ def test_ai_parser_fallback_and_gemini_path(client, monkeypatch):
     assert ok_data["food"] == "Veg Thalis"
     assert ok_data["total"] == 40
     assert ok_data["allergens"] == ["dairy", "gluten"]
+
+    # 6. Groq parser path when Gemini key is absent
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("GROQ_API_KEY", "fake-groq-key")
+
+    class GoodGroqResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": (
+                                '{"food": "Paneer Wraps", "total": 25, "diet": "veg", '
+                                '"location": "Hall A", "expires_at": "2099-12-16T18:00:00+05:30", '
+                                '"allergens": ["dairy", "gluten"]}'
+                            )
+                        }
+                    }
+                ]
+            }
+
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: GoodGroqResp())
+    r_groq = client.post(
+        "/listings/parse",
+        json={"text": "25 paneer wraps at Hall A till 6 pm"},
+    )
+    assert r_groq.status_code == 200
+    assert r_groq.json()["source"] == "groq"
+    assert r_groq.json()["food"] == "Paneer Wraps"
+    assert r_groq.json()["total"] == 25
+
+
+def test_chat_endpoint_groq_gpt_120b_and_fallback(client, monkeypatch):
+    # Add an active listing so live context has data
+    client.post(
+        "/listings",
+        json={
+            "donor_id": 1,
+            "food": "Veg Thalis",
+            "total": 10,
+            "diet": "veg",
+            "location": "Hall B",
+            "allergens": ["dairy"],
+            "expires_at": _future_iso(90),
+        },
+    )
+
+    # 1. Without GROQ_API_KEY -> graceful fallback listing live food
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    r_no_key = client.post("/chat", json={"message": "What food is available?"})
+    assert r_no_key.status_code == 200
+    no_key_data = r_no_key.json()
+    assert no_key_data["model"] == "openai/gpt-oss-120b"
+    assert no_key_data["source"] == "fallback"
+    assert "Veg Thalis" in no_key_data["reply"]
+
+    # 2. With GROQ_API_KEY -> calls Groq using openai/gpt-oss-120b
+    monkeypatch.setenv("GROQ_API_KEY", "fake-groq-key")
+    captured = {}
+
+    class GoodChatResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": "There are 10 Veg Thalis at Hall B (contains dairy)."
+                        }
+                    }
+                ]
+            }
+
+    def fake_post(url, **kwargs):
+        captured["url"] = url
+        captured["json"] = kwargs.get("json")
+        return GoodChatResp()
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    r_ok = client.post("/chat", json={"message": "Any veg food?"})
+    assert r_ok.status_code == 200
+    assert r_ok.json()["source"] == "groq"
+    assert r_ok.json()["model"] == "openai/gpt-oss-120b"
+    assert captured["json"]["model"] == "openai/gpt-oss-120b"
+    assert "Veg Thalis" in r_ok.json()["reply"]
+
+    # 3. Timeout on Groq -> falls back without crashing
+    def raise_timeout(*args, **kwargs):
+        raise httpx.ReadTimeout("timed out")
+
+    monkeypatch.setattr(httpx, "post", raise_timeout)
+    r_err = client.post("/chat", json={"message": "Any veg food?"})
+    assert r_err.status_code == 200
+    assert r_err.json()["source"] == "fallback"
+    assert "Veg Thalis" in r_err.json()["reply"]
 
 
 def test_seed_creates_expected_records(tmp_path):

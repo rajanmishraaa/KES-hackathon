@@ -8,6 +8,7 @@ const state = {
   pollTimer: null,
   countdownTimer: null,
   expiryRefreshPending: false,
+  chatHistory: [],
 };
 
 const els = {
@@ -57,6 +58,13 @@ const els = {
   statMealsRecovered: document.getElementById("stat-meals-recovered"),
   topDonorsEmpty: document.getElementById("top-donors-empty"),
   topDonorsList: document.getElementById("top-donors-list"),
+  chatPanel: document.getElementById("chat-panel"),
+  chatToggleBtn: document.getElementById("chat-toggle-btn"),
+  chatCloseBtn: document.getElementById("chat-close-btn"),
+  chatMessages: document.getElementById("chat-messages"),
+  chatForm: document.getElementById("chat-form"),
+  chatInput: document.getElementById("chat-input"),
+  chatSendBtn: document.getElementById("chat-send-btn"),
 };
 
 function currentUser() {
@@ -654,6 +662,61 @@ els.verifyForm.addEventListener("submit", async (e) => {
     showNotice(els.verifyFeedback, err.message, "error");
   } finally {
     syncRoleUi();
+  }
+});
+
+function appendChatMessage(role, text, isError = false) {
+  const msgEl = document.createElement("div");
+  msgEl.className = `chat-msg chat-msg-${role}${isError ? " chat-msg-error" : ""}`;
+  msgEl.textContent = text;
+  els.chatMessages.appendChild(msgEl);
+  els.chatMessages.scrollTop = els.chatMessages.scrollHeight;
+  return msgEl;
+}
+
+els.chatToggleBtn.addEventListener("click", () => {
+  const willOpen = els.chatPanel.classList.contains("hidden");
+  els.chatPanel.classList.toggle("hidden");
+  if (willOpen) {
+    els.chatInput.focus();
+  }
+});
+
+els.chatCloseBtn.addEventListener("click", () => {
+  els.chatPanel.classList.add("hidden");
+});
+
+els.chatForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const message = els.chatInput.value.trim();
+  if (!message) return;
+
+  appendChatMessage("user", message);
+  els.chatInput.value = "";
+  els.chatInput.disabled = true;
+  els.chatSendBtn.disabled = true;
+  const pendingEl = appendChatMessage("assistant", "Thinking...");
+
+  try {
+    const res = await apiFetch("/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message,
+        history: state.chatHistory.slice(-6),
+      }),
+    });
+    pendingEl.textContent = res.reply;
+    state.chatHistory.push({ role: "user", content: message });
+    state.chatHistory.push({ role: "assistant", content: res.reply });
+  } catch (err) {
+    pendingEl.classList.add("chat-msg-error");
+    pendingEl.textContent = err.message;
+  } finally {
+    els.chatInput.disabled = false;
+    els.chatSendBtn.disabled = false;
+    els.chatInput.focus();
+    els.chatMessages.scrollTop = els.chatMessages.scrollHeight;
   }
 });
 

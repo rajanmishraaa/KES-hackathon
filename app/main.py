@@ -7,6 +7,7 @@ from fastapi import FastAPI, HTTPException, Query, status
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.chat import answer_chat
 from app.db import (
     decode_allergens,
     encode_allergens,
@@ -22,6 +23,8 @@ from app.db import (
 )
 from app.parser import parse_donor_message
 from app.schemas import (
+    ChatRequest,
+    ChatResponse,
     ClaimCreate,
     ClaimOut,
     ClaimVerify,
@@ -106,6 +109,11 @@ def get_users() -> list[UserOut]:
 @app.post("/listings/parse", response_model=ListingParseOut)
 def parse_listing(payload: ListingParseRequest) -> ListingParseOut:
     return parse_donor_message(payload.text)
+
+
+@app.post("/chat", response_model=ChatResponse)
+def chat_endpoint(payload: ChatRequest) -> ChatResponse:
+    return answer_chat(payload.message, payload.history)
 
 
 @app.post("/listings", response_model=ListingOut, status_code=status.HTTP_201_CREATED)
