@@ -14,6 +14,17 @@ All images in `app/static/images/` are compressed under 200 KB each for web deli
 | `burger.jpg` | Burger | bradley j | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Veggie_burger_flickr_user_bradleyj_creative_commons.jpg |
 | `noodles.jpg` | Noodles | Aparna Balasubramanian | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Hakka_Noodles.JPG |
 | `cake.jpg` | Cake | Abhinav Goswami | CC0 | https://commons.wikimedia.org/wiki/File:Sliced_chocolate_cake.jpg |
+| `poha.jpg` | Poha | Mahi Gajwani | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Kanda_Poha-Diu-DSC003.jpg |
+| `upma.jpg` | Upma | Thamizhpparithi Maari | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:A_photo_of_Upma.jpg |
+| `chole-bhature.jpg` | Chole bhature | Aleemk72 | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Bikaner_chole_bhature.jpg |
+| `rajma-chawal.jpg` | Rajma chawal | Jrsvb | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Caption_Simple,_Soulful_Kashmiri_Rajma_Chawal.jpg |
+| `dal-rice.jpg` | Dal rice | Gaurav Dhwaj Khadka | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Dal_Bhat_Tarkari_2.jpg |
+| `pulao.jpg` | Veg pulao | Jayesh2196 | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Mumbai_Tawa_Pulao.jpg |
+| `aloo-paratha.jpg` | Aloo paratha | Mahi Tatavarty | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:%22Amazing_Aloo_Paratha_and_Lovely_Lassi%22.jpg |
+| `misal-pav.jpg` | Misal pav | Ishanya 1507 | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:*Misal_Pav*.jpg |
+| `dhokla.jpg` | Dhokla | Bhavana Homecook | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Gujarati_Dhokla_(Khaman_Dhokla).jpg |
+| `gulab-jamun.jpg` | Gulab jamun | Sapra5379 | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Gulab-jamun-wallpaper-1.jpg |
+| `chicken-curry.jpg` | Chicken curry | SnapMeUp | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Chicken_Curry_%26_Rice_(3).jpg |
 
 ## AI-Generated Project Images
 

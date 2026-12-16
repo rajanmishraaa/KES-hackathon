@@ -239,17 +239,32 @@ function normalizeFoodQuery(foodName) {
     [/\boats\b/g, "oat"],
     [/\bparathas\b/g, "paratha"],
     [/\bparottas\b/g, "paratha"],
+    [/\baalu\b/g, "aloo"],
+    [/\balu\b/g, "aloo"],
     [/\bvadapav\b/g, "vada pav"],
-    [/\bwada pav\b/g, "vada pav"],
+    [/\bwada\s*pav\b/g, "vada pav"],
     [/\bpavbhaji\b/g, "pav bhaji"],
     [/\bidlis\b/g, "idli"],
     [/\bidly\b/g, "idli"],
+    [/\bsambhar\b/g, "sambar"],
     [/\bdosas\b/g, "dosa"],
     [/\bdosai\b/g, "dosa"],
     [/\bburgers\b/g, "burger"],
     [/\bpizzas\b/g, "pizza"],
     [/\bnoodles\b/g, "noodle"],
     [/\bdaal\b/g, "dal"],
+    [/\bdhal\b/g, "dal"],
+    [/\bchawal\b/g, "chawal"],
+    [/\bpohe\b/g, "poha"],
+    [/\buppuma\b/g, "upma"],
+    [/\bchhole\b/g, "chole"],
+    [/\bbhatura\b/g, "bhature"],
+    [/\bbhaturas\b/g, "bhature"],
+    [/\bmissal\b/g, "misal"],
+    [/\bmisalpav\b/g, "misal pav"],
+    [/\bkhaman\b/g, "dhokla"],
+    [/\bgulabjamun\b/g, "gulab jamun"],
+    [/\bmurgh\b/g, "chicken"],
     [/\bsabji\b/g, "sabzi"],
     [/\bchai\b/g, "tea"],
   ];
@@ -270,6 +285,12 @@ function matchFoodPhoto(foodName, diet) {
       return {
         src: "/static/images/chicken-biryani.jpg",
         alt: `Illustrative photo of ${foodName || "chicken biryani"}`,
+      };
+    }
+    if (q.includes("chicken") && (q.includes("curry") || q.includes("masala") || q.includes("gravy"))) {
+      return {
+        src: "/static/images/chicken-curry.jpg",
+        alt: `Illustrative photo of ${foodName || "chicken curry"}`,
       };
     }
     if (q.includes("chicken") && (q.includes("rice bowl") || q.includes("bowl") || q.includes("rice"))) {
@@ -295,11 +316,41 @@ function matchFoodPhoto(foodName, diet) {
   if (q.includes("pav bhaji")) {
     return { src: "/static/images/pav-bhaji.jpg", alt: `Illustrative photo of ${foodName || "pav bhaji"}` };
   }
+  if (q.includes("misal")) {
+    return { src: "/static/images/misal-pav.jpg", alt: `Illustrative photo of ${foodName || "misal pav"}` };
+  }
   if (q.includes("idli")) {
     return { src: "/static/images/idli.jpg", alt: `Illustrative photo of ${foodName || "idli sambar"}` };
   }
   if (q.includes("dosa")) {
     return { src: "/static/images/dosa.jpg", alt: `Illustrative photo of ${foodName || "masala dosa"}` };
+  }
+  if (q.includes("poha")) {
+    return { src: "/static/images/poha.jpg", alt: `Illustrative photo of ${foodName || "kanda poha"}` };
+  }
+  if (q.includes("upma")) {
+    return { src: "/static/images/upma.jpg", alt: `Illustrative photo of ${foodName || "rava upma"}` };
+  }
+  if (q.includes("chole") || q.includes("bhature")) {
+    return { src: "/static/images/chole-bhature.jpg", alt: `Illustrative photo of ${foodName || "chole bhature"}` };
+  }
+  if (q.includes("rajma")) {
+    return { src: "/static/images/rajma-chawal.jpg", alt: `Illustrative photo of ${foodName || "rajma chawal"}` };
+  }
+  if (q.includes("dal") && (q.includes("rice") || q.includes("chawal") || q.includes("khichdi"))) {
+    return { src: "/static/images/dal-rice.jpg", alt: `Illustrative photo of ${foodName || "dal rice"}` };
+  }
+  if (q.includes("pulao")) {
+    return { src: "/static/images/pulao.jpg", alt: `Illustrative photo of ${foodName || "veg pulao"}` };
+  }
+  if (q.includes("paratha")) {
+    return { src: "/static/images/aloo-paratha.jpg", alt: `Illustrative photo of ${foodName || "aloo paratha"}` };
+  }
+  if (q.includes("dhokla")) {
+    return { src: "/static/images/dhokla.jpg", alt: `Illustrative photo of ${foodName || "khaman dhokla"}` };
+  }
+  if (q.includes("gulab jamun")) {
+    return { src: "/static/images/gulab-jamun.jpg", alt: `Illustrative photo of ${foodName || "gulab jamun"}` };
   }
   if (q.includes("pizza")) {
     return { src: "/static/images/pizza.jpg", alt: `Illustrative photo of ${foodName || "margherita pizza"}` };

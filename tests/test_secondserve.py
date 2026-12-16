@@ -73,6 +73,17 @@ def test_frontend_and_users_endpoint(client):
         "/static/images/noodles.jpg",
         "/static/images/cake.jpg",
         "/static/images/fruit.jpg",
+        "/static/images/poha.jpg",
+        "/static/images/upma.jpg",
+        "/static/images/chole-bhature.jpg",
+        "/static/images/rajma-chawal.jpg",
+        "/static/images/dal-rice.jpg",
+        "/static/images/pulao.jpg",
+        "/static/images/aloo-paratha.jpg",
+        "/static/images/misal-pav.jpg",
+        "/static/images/dhokla.jpg",
+        "/static/images/gulab-jamun.jpg",
+        "/static/images/chicken-curry.jpg",
         "/static/images/fallback.jpg",
         "/static/images/empty-state.jpg",
     ]:
@@ -541,14 +552,21 @@ def test_seed_creates_expected_records(tmp_path):
         ).fetchone()[0]
         assert len(donors) == 2
         assert len(claimers) == 2
-        assert len(listings) == 5
-        assert future_listings == 5
+        assert len(listings) == 20
+        assert future_listings == 20
         donor_names = {r["name"] for r in donors}
         assert "Spice Garden Restaurant" in donor_names
         assert "Sunrise Bakery & Caterers" in donor_names
         joined_locs = " ".join(r["location"] for r in listings)
         for area in ("Kandivali", "Borivali", "Malad", "Andheri", "Bandra"):
             assert area in joined_locs
+        food_names = {r["food"].lower() for r in listings}
+        for dish in (
+            "vada pav", "pav bhaji", "masala dosa", "idli sambar", "kanda poha",
+            "rava upma", "chole bhature", "rajma chawal", "dal rice", "veg pulao",
+            "aloo paratha", "misal pav", "khaman dhokla", "gulab jamun", "chicken curry",
+        ):
+            assert dish in food_names
         thali_rows = [r for r in listings if "thali" in r["food"].lower()]
         assert len(thali_rows) == 1
         assert thali_rows[0]["included_items"] is not None
@@ -559,6 +577,11 @@ def test_seed_creates_expected_records(tmp_path):
         assert thali_rows[0]["carbs_g"] is not None
         assert thali_rows[0]["fat_g"] is not None
         assert thali_rows[0]["nutrition_source"] == "ai"
+
+        # Re-running seed_database must not duplicate listings
+        seed_database(str(db_file))
+        count_after_rerun = conn.execute("SELECT COUNT(*) FROM listings").fetchone()[0]
+        assert count_after_rerun == 20
     finally:
         conn.close()
 
@@ -1343,6 +1366,31 @@ vm.runInContext(`
   if (!state.postIncludedItems.includes("curd")) throw new Error("Expected curd chip toggle to add curd");
   toggleThaliSuggestion("curd");
   if (state.postIncludedItems.includes("curd")) throw new Error("Expected second toggle to remove curd");
+
+  const expectedMatches = [
+    ["wada pav", "veg", "/static/images/vada-pav.jpg"],
+    ["pavbhaji", "veg", "/static/images/pav-bhaji.jpg"],
+    ["masala dosai", "veg", "/static/images/dosa.jpg"],
+    ["idly sambhar", "veg", "/static/images/idli.jpg"],
+    ["kanda pohe", "veg", "/static/images/poha.jpg"],
+    ["uppuma", "veg", "/static/images/upma.jpg"],
+    ["chhole bhature", "veg", "/static/images/chole-bhature.jpg"],
+    ["rajma chawal", "veg", "/static/images/rajma-chawal.jpg"],
+    ["daal rice", "veg", "/static/images/dal-rice.jpg"],
+    ["veg pulav", "veg", "/static/images/pulao.jpg"],
+    ["aalu paratha", "veg", "/static/images/aloo-paratha.jpg"],
+    ["missal pav", "veg", "/static/images/misal-pav.jpg"],
+    ["khaman dhokla", "veg", "/static/images/dhokla.jpg"],
+    ["gulabjamun", "veg", "/static/images/gulab-jamun.jpg"],
+    ["chicken curry", "non-veg", "/static/images/chicken-curry.jpg"],
+    ["chicken curry", "veg", "/static/images/fallback.jpg"],
+  ];
+  for (const [name, diet, expectedSrc] of expectedMatches) {
+    const matched = matchFoodPhoto(name, diet);
+    if (matched.src !== expectedSrc) {
+      throw new Error("Photo mismatch for " + name + " (" + diet + "): got " + matched.src + ", want " + expectedSrc);
+    }
+  }
 `, sandbox);
 """
     res = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
